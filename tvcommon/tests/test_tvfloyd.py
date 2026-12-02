@@ -1066,7 +1066,7 @@ class TestWizard(unittest.TestCase):
         os.environ["TVFLOYD_AUTH"] = p
         return p
 
-    def test_when_the_vault_holds_the_login_floyd_has_the_vault_write_the_tickets(self):
+    def test_when_the_vault_holds_the_login_floyd_points_the_apps_at_it(self):
         self.personal_manifest()
         os.environ["TVFLOYD_USER"] = "michelle"
         os.environ["TVFLOYD_NICK"] = "michelle-houle"
@@ -1077,12 +1077,15 @@ class TestWizard(unittest.TestCase):
         self.assertNotIn("tv-passwords-setup", rep)
         self.assertNotIn("vaultsecret99", rep)
         done = self.say("!setup all", master=m)
-        self.assertIn("Done: the auth vault wrote ~/.mu-tickets", done)
+        self.assertIn("ask the auth vault for passwords", done)
         self.assertNotIn("vaultsecret99", done)                                              # Floyd never saw it
-        self.assertEqual(open(os.path.join(self.tmp, "home", ".auth-runs")).read().count("run"), 1)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "home", ".mu-tickets")))      # nothing was rendered
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "home", ".auth-runs")))
+        for app in tvf.WIZ_APPS:
+            if os.path.exists(self.path(app)):
+                self.assertTrue(tvf.conf_get(self.path(app), "auth", "password_cmd").endswith("get {scheme} {host} {user}"))
         again = self.say("!setup", master=m)
-        self.assertNotIn("no password for michelle on cpbee", again)                         # the ticket is there now
-        self.assertNotIn("the auth vault has it", again)
+        self.assertNotIn("the auth vault has it", again)                                     # set once, not offered again
 
     def test_a_locked_or_missing_vault_leaves_it_to_the_person(self):
         self.personal_manifest()

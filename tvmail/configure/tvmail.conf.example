@@ -24,6 +24,7 @@
 #         explicitly.  Override per-run with $TVMAIL_MODE.
 mode   = remote
 
+# With the LAN vault (POSIX net-utils `auth`) set up, enable the line below: tvmail then stores no password on this machine.
 # Passwords come from a vault command, if you set one, else ~/.mu-tickets, then ~/.netrc.  An option, off by default:
 # {scheme} {host} {user} are filled in per service (imaps, smtp, sieve, nntp); the command prints the password and exits
 # non-zero when it has none (vault locked, no record), which falls through to the files.  A password_cmd in [imap],

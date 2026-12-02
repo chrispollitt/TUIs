@@ -39,16 +39,29 @@ if [[ -f $conf && $INSECURE == 0 ]]; then
   v=$(sed -n '/^\[imap\]/,/^\[/{s/^[[:space:]]*verify[[:space:]]*=[[:space:]]*\([^ #]*\).*/\1/p}' "$conf" | head -1)
   case ${v,,} in false|no|0|off) INSECURE=1; echo "  (your tvmail.conf has [imap] verify = false: the mail server's certificate is not checked here either)" ;; esac
 fi
-# The LAN vault (POSIX net-utils `auth`) replaces this script: when it holds this login, `auth render tickets` writes
-# ~/.mu-tickets (imaps, smtp and Radicale, both host spellings) and nothing is typed here.  What follows is the stopgap
-# for a person whose login is not in the vault.
+# The LAN vault (POSIX net-utils `auth`) replaces this script: when it holds this login, each tv app's config gets
+# `[auth] password_cmd = auth get {scheme} {host} {user}`, so the app asks the vault when it needs the password and no
+# password is written to this machine at all (no ~/.mu-tickets).  What follows is the stopgap for a person whose login
+# is not in the vault.
 if command -v auth >/dev/null 2>&1 && auth get imaps "$HOST" "$me" </dev/null >/dev/null 2>&1; then
+  apps=()
+  for a in tvmail tvcal tvchat; do
+    f=$HOME/.config/$a/$a.conf
+    [[ -f $f ]] || continue
+    grep -q '^[[:space:]]*password_cmd[[:space:]]*=' "$f" || apps+=("$a")
+  done
   if [[ ${DRY_RUN:-0} == 1 ]]; then
-    echo "DRY RUN as $me: the auth vault has $me@$HOST, so this would run: auth render tickets. Nothing was changed."
+    echo "DRY RUN as $me: the auth vault has $me@$HOST, so this would set [auth] password_cmd in: ${apps[*]:-(nothing: already set)}. Nothing was changed."
     exit 0
   fi
-  echo "  the auth vault has $me@$HOST: writing ~/.mu-tickets from it (auth render tickets)"
-  exec auth render tickets
+  for a in "${apps[@]}"; do
+    f=$HOME/.config/$a/$a.conf
+    cp -p "$f" "$f.bak-$(date +%Y%m%d)"
+    printf '\n[auth]\npassword_cmd = auth get {scheme} {host} {user}\n' >> "$f"
+    echo "  $a: asks the auth vault now ([auth] password_cmd in $f)"
+  done
+  echo "  the auth vault has $me@$HOST: nothing was stored here.  If it is locked: ssh -t cpbee auth unlock"
+  exit 0
 fi
 if [[ ${DRY_RUN:-0} == 1 ]]; then
   echo "DRY RUN as $me: would ask for your cpbee password (hidden), try IMAPS and Radicale on $HOST, and file tickets for the"  # allowlist secret: prose / format string, no secret
