@@ -199,3 +199,31 @@ have "setup wizard" powers.
 Chris chose one Delta Chat account per person on cpbee behind `dcgw` (tvchat/DELTA-GATEWAY.md): the wizard's Delta entry is now a
 gateway account (`gateway`, `gateway_tls`, `gateway_cafile = @CA:dcgw@`), the token is saved with `!setup delta TOKEN`, the
 manifest has no `delta_owner`, and the sentinel watches `dcgw`.  The second-device menu items stay as a fallback.
+
+## Update 2026-12-01: the central token in /etc, `!setup` per user, `!setup` on the first run
+Found when Michelle's `!setup all` gave her Chris's calendar and accounts: the manifest was one person's configs copied as they
+were, and the token (one shared secret, not per user: the gate compares each request's token with the one it was started with) lived
+in every user's own conf.
+
+- **The token is the machine's, not the user's.**  `make install` (the three `install.sh`, through `tvcommon/floyd-system-conf.sh`)
+  writes `/etc/tvchat/floyd-client.conf` (`[floyd] server`, `token`; mode 644, so every user's apps read it).  The token comes from
+  `$FLOYD_TOKEN`, else from the installing user's own `[floyd] token` (it is *moved*), else it is asked for (not echoed); with none
+  the install still succeeds and says how to add it.  An existing token in the file is never replaced.  `$FLOYD_SYSTEM_CONF`
+  changes the file for the script; `$TVFLOYD_SYSTEM_CONF` (a path, or `none`) does for the apps and the tests.
+  - `master_settings` reads it as a fallback, key by key: a user's own `[floyd]` wins, and the central token is only ever sent to
+    the central server (a user who names another `server` brings that server's token).
+  - `!setup join HOST TOKEN` writes `/etc/tvchat/floyd-client.conf` when the account may (administrator / root), else the user's own
+    conf, and says which.  `!setup` marks an app `ok` when the system-wide settings serve it, and offers a `todo` that removes a
+    per-user copy of the central token (backed up to `BAK/` first), which is how the tokens already in `~/.config` go away.
+- **`!setup` sets up whoever runs it.**  The manifest is version 2, a template: the builder's login is `@USER@`, the chat name
+  `@NICK@` (`$TVFLOYD_NICK`, or `nick =` in a `[floyd]` section, else the login), and `reference_user` names who built it.  The
+  client fills in its own user (`$TVFLOYD_USER`, else `$USER`).  This gives each user their calendar URL and user, `delta_<user>`,
+  their chat nicks, and the new `tvmail.mail` key: `[service] mode` (if unset), `[imap]` / `[smtp]` host, port, ssl / starttls / auth
+  and user, written where missing, and a `user` that is still the reference user's replaced.  Passwords stay the user's (a `you` step).
+  A version 1 manifest (before this change) is not copied to anyone but its builder: for them its calendar, chat accounts and
+  mail login are dropped and a `you` step says to rebuild it with `floyd-wizard-on-cpbee.sh`.  **Re-run that script on cpbee** once.
+- **First run.**  The first time a user starts tvmail, tvcal or tvchat with no `~/.config/<app>/<app>.conf` (and no `$TVMAIL_CONF`
+  etc.; tvchat's old `~/.config/tvmail/tvchat.conf` counts as a config), the backend calls `tvfloyd.first_run_setup(app)` before it
+  reads its config: if the machine has system-wide Floyd settings and the master answers, it does `!setup all` for them, leaves a
+  conf file so it does not repeat, writes the report to `~/.local/state/tvfloyd/first-setup-<app>.txt` and sends a toast.  With no
+  master, or the master away, nothing happens and the next start tries again.  `$TVFLOYD_AUTOSETUP=off` switches it off.

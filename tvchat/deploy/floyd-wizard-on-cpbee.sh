@@ -45,11 +45,25 @@ if [[ ${RUN_ON_REMOTE:-0} != 1 && $(hostname -s) != "$HOST" ]]; then
   tmp=$(mktemp -d)
   py=$(command -v python3 || command -v python) || die "no python here"
   "$py" - "$cal" "$chatc" "$tmp" <<'PYEOF' || die "could not build the manifest"
-import configparser, json, os, sys, shutil
+import configparser, getpass, json, os, re, sys, shutil
 cal, chatc, out = sys.argv[1:4]
+# The manifest is a TEMPLATE (version 2): the builder's own login becomes @USER@ and the chat name @NICK@, and each machine
+# fills in its own user's, so Michelle's !setup builds Michelle's accounts, not the builder's.
+me = getpass.getuser().strip().lower()
+
+
+def tpl(v, nick=False):
+    """A value with the builder's login as @USER@ (a chat nick / SASL name wholly as @NICK@)."""
+    v = str(v)
+    if nick:
+        return "@NICK@"
+    return re.sub(r"(?<![\w.-])%s(?![\w-])" % re.escape(me), "@USER@", v, flags=re.I)
+
+
 c = configparser.ConfigParser(interpolation=None, strict=False)
 c.read(cal, encoding="utf-8")
 url, user, ca_cal = c.get("server", "url"), c.get("server", "user", fallback=""), os.path.expanduser(c.get("server", "ca", fallback=""))
+url, user = tpl(url), tpl(user)
 t = configparser.ConfigParser(interpolation=None, strict=False)
 t.read(chatc, encoding="utf-8")
 accounts = []
@@ -64,17 +78,19 @@ for ident, proto in (("cpbee_chat", "irc"), ("cpbee_talk", "talk")):
     if opts.get("cafile"):
         ca_chat = os.path.expanduser(opts["cafile"])
         opts["cafile"] = "@CA:chat@"
-    accounts.append({"id": ident, "protocol": t.get(sect, "protocol"), "display": t.get(sect, "display", fallback=ident),
+    opts = {k: tpl(v, nick=k.lower() in ("nick", "sasl", "sasl_user")) for k, v in opts.items()}   # the person's name, not mine
+    accounts.append({"id": ident, "protocol": t.get(sect, "protocol"), "display": tpl(t.get(sect, "display", fallback=ident)),
                      "autoconnect": True, "opts": opts})
-accounts.append({"id": "delta_chris", "protocol": "deltachat", "display": "Delta Chat (chris)", "autoconnect": True,
-                 "opts": {"addr": "chris@cpbee.cmnet", "imap_user": "chris", "imap_server": "cpbee", "smtp_user": "chris",
+accounts.append({"id": "delta_@USER@", "protocol": "deltachat", "display": "Delta Chat (@USER@)", "autoconnect": True,
+                 "opts": {"addr": "@USER@@cpbee.cmnet", "imap_user": "@USER@", "imap_server": "cpbee", "smtp_user": "@USER@",
                           "smtp_server": "cpbee", "smtp_port": "587", "verify": "false", "rpc_server": "@RPC@"}})
 cas = {}
 for key, src in (("cal", ca_cal), ("chat", ca_chat)):
     if src and os.path.isfile(src):
         shutil.copyfile(src, os.path.join(out, "floyd-ca-%s.pem" % key))
         cas[key] = {"file": "/etc/tvchat/floyd-ca-%s.pem" % key, "name": "cpbee-ca.pem"}
-manifest = {"version": 1, "calendar": {"url": url, "user": user}, "cas": cas, "delta_owner": "cpbee", "accounts": accounts}
+manifest = {"version": 2, "reference_user": me, "calendar": {"url": url, "user": user}, "cas": cas, "delta_owner": "cpbee",
+            "accounts": accounts}
 # tvmail: the Usenet and Lists services and the LAN CA for IMAP / SMTP, from tvmail.conf when there is one (no passwords:
 # a [news] user is left out, the news server needs none)
 mailc = os.path.expanduser("~/.config/tvmail/tvmail.conf")
@@ -86,6 +102,17 @@ if os.path.isfile(mailc):
         tm["news"] = {k: mc.get("news", k) for k in ("host", "port", "window", "subscribed") if mc.get("news", k, fallback="")}
     if mc.get("lists", "address", fallback=""):
         tm["lists"] = {"address": mc.get("lists", "address")}
+    # the mail login: servers and ports as they are, the user as @USER@ (no password, ever); it fills what a user lacks and
+    # replaces a user name that is still the builder's
+    mail = {}
+    for sect, keys in (("imap", ("host", "port", "ssl", "user")), ("smtp", ("host", "port", "starttls", "auth", "user"))):
+        got = {k: tpl(mc.get(sect, k)) for k in keys if mc.get(sect, k, fallback="")}
+        if got.get("host"):
+            mail[sect] = got
+    if mail:
+        if mc.get("service", "mode", fallback=""):
+            mail["mode"] = mc.get("service", "mode")
+        tm["mail"] = mail
     mail_ca = ""
     for sect in ("imap", "smtp"):
         cf = os.path.expanduser(mc.get(sect, "cafile", fallback=""))
@@ -122,8 +149,9 @@ PYEOF
 
   say ""
   say "step 5/5: from here, over the LAN, and what !setup says on this machine (read-only) ..."
-  token=$(sed -n 's/^token *= *//p' "$HOME/.config/tvcal/tvcal.conf" | head -1)   # the file, not ssh: no terminal title noise
-  [[ -n $token ]] || die "no token = line in ~/.config/tvcal/tvcal.conf"
+  # the file, not ssh: no terminal title noise.  The system-wide /etc one first (where `make install` keeps it), then yours.
+  token=$(sed -n 's/^token *= *//p' /etc/tvchat/floyd-client.conf "$HOME/.config/tvcal/tvcal.conf" 2>/dev/null | head -1)
+  [[ -n $token ]] || die "no token = line in /etc/tvchat/floyd-client.conf or ~/.config/tvcal/tvcal.conf"
   FLOYD_TOKEN=$token "$py" - "$repo/tvcommon/py/tvfloyd.py" "$LAN:$PORT" <<'PYEOF' || die "the setup answer did not come from the laptop"
 import importlib.util, os, sys
 s = importlib.util.spec_from_file_location("tvfloyd", sys.argv[1])
