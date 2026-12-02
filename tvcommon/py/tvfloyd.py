@@ -1607,8 +1607,13 @@ def master_settings(get):
         token = _secret_from_cmd((get("token_cmd", "") or "").strip())
     if not token:
         token = shared.get("token", "")                    # the system-wide token (/etc/tvchat/floyd-client.conf)
+    # an admin's second secret (for !claude through the master): only ever from the user's own [floyd], never from the /etc file
+    admin = (get("admin_token", "") or "").strip() or _secret_from_cmd((get("admin_token_cmd", "") or "").strip())
     return {"server": server, "token": token, "timeout": max(0.2, min(t, 30.0)),  # allowlist secret: read from the config, not a literal
-            "machine": machine or "unknown"}
+            "machine": machine or "unknown", "admin_token": admin}  # allowlist secret: a name, not a value
+
+
+ADMIN_OPS = ("claude", "poll")        # what the gate lets only an admin do: those requests carry the admin token as well
 
 
 def master_call(m, req, cached=True):
@@ -1621,7 +1626,8 @@ def master_call(m, req, cached=True):
         s = socket.create_connection((host, int(port)), timeout=m["timeout"])
         try:
             s.settimeout(m["timeout"])
-            s.sendall((json.dumps(dict(req, v=1, token=m["token"])) + "\n").encode("utf-8"))
+            extra = {"admin_token": m["admin_token"]} if m.get("admin_token") and req.get("op") in ADMIN_OPS else {}
+            s.sendall((json.dumps(dict(req, v=1, token=m["token"], **extra)) + "\n").encode("utf-8"))
             buf = b""
             while b"\n" not in buf and len(buf) < 262144:
                 chunk = s.recv(8192)
@@ -1699,8 +1705,10 @@ class FloydGate(object):
     request is answered in a moment (Claude runs as a background job, polled with op=poll)."""
     MINDS_MAX = 64
 
-    def __init__(self, loop, memory, token, claude_cfg, host, port=GATE_PORT, level=DEFAULT_LEVEL, log=None, setup_file=""):
+    def __init__(self, loop, memory, token, claude_cfg, host, port=GATE_PORT, level=DEFAULT_LEVEL, log=None, setup_file="",
+                 admin_token=""):
         self.setup_file = setup_file
+        self.admin_token = admin_token         # a second secret: !claude (op claude / poll) only for a client that sends it  # allowlist secret: a name, not a value
         self.loop, self.memory, self.token = loop, memory, token
         self.claude_cfg, self.host, self.port, self.level = claude_cfg, host, int(port), level
         self.log = log or _log
@@ -1709,9 +1717,21 @@ class FloydGate(object):
         self.served = 0
         self.hub = EventHub()
 
+    def is_admin(self, req):
+        """Does this request carry the admin token?  The shared token only proves 'a machine on the LAN'; `who` is
+        whatever the client says.  With no admin token set on the gate there is nothing to check (True: the old, open
+        behaviour, warned about at start)."""
+        if not self.admin_token:
+            return True
+        return hmac.compare_digest(str(req.get("admin_token", "")).encode("utf-8"), self.admin_token.encode("utf-8"))
+
     def start(self):
         if not self.token:
             raise ValueError("the gate needs a token (gate_token)")
+        if not self.admin_token:
+            self.log.warning("floyd gate: no admin token (gate_admin_token_file): every client that has the token can ask Claude")
+        elif self.admin_token == self.token:
+            raise ValueError("the admin token must differ from the gate token")
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         s.bind((self.host, self.port))
@@ -1780,6 +1800,12 @@ class FloydGate(object):
             if level == "off" or not text.strip():
                 return {"ok": True, "lines": None}
             return {"ok": True, "lines": _persona_mind(self.mind(who), text, level, who)}
+        if op in ADMIN_OPS and not self.is_admin(req):
+            self.log.warning("floyd gate: %s from %s asked for %s without the admin token", who, peer, op)
+            if op == "poll":
+                return {"ok": False, "error": "admin"}
+            return {"ok": True, "lines": ["Only Floyd's admins can wake Claude, %s. This machine has no admin token for the master "
+                                          "(admin_token in [floyd])." % who]}
         if op == "claude":
             self.log.info("floyd gate: %s from %s asks Claude", who, peer)
             cfg = self.claude_cfg

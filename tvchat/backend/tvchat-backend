@@ -8691,12 +8691,21 @@ def cmd_floyd_daemon(a):
                 raise UserError("%s: cannot read gate_token_file %s: %s" % (x.id, tfile, e))
         if not token:
             raise UserError("%s: gate = %s needs gate_token or gate_token_file" % (x.id, port))
+        admin_token = (o.get("gate_admin_token") or "").strip()        # a second secret for the admins' !claude (optional)
+        afile = os.path.expanduser((o.get("gate_admin_token_file") or "").strip())
+        if not admin_token and afile:
+            try:
+                with open(afile, encoding="utf-8") as fh:
+                    admin_token = fh.read().strip()
+            except OSError as e:
+                raise UserError("%s: cannot read gate_admin_token_file %s: %s" % (x.id, afile, e))
         ad = chat.adapter(x)
         cfg = tvf.claude_settings(lambda k, d, o=o: (o.get(k) or ("no" if k == "claude" else d)))
         try:
             gate = tvf.FloydGate(loop, ad.memory, token, cfg, (o.get("gate_listen") or "127.0.0.1").strip(),
                                  int(port), ad.level, _log,
-                                 setup_file=os.path.expanduser((o.get("gate_setup") or "/etc/tvchat/floyd-setup.json").strip()))
+                                 setup_file=os.path.expanduser((o.get("gate_setup") or "/etc/tvchat/floyd-setup.json").strip()),
+                                 admin_token=admin_token)  # allowlist secret: a name, not a value
             gate.start()
         except (ValueError, OSError) as e:
             raise UserError("%s: the gate cannot start: %s" % (x.id, e))
