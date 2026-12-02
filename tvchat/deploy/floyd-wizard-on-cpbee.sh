@@ -109,6 +109,21 @@ if os.path.isfile(mailc):
         got = {k: tpl(mc.get(sect, k)) for k in keys if mc.get(sect, k, fallback="")}
         if got.get("host"):
             mail[sect] = got
+    # The reference often has no [imap] host at all: tvmail then takes the mailbox from GNU Mailutils' ~/.mail
+    # (mailbox-pattern "imap://chris@cpbee:143/INBOX"), and so would not be in the manifest.  Use what tvmail really uses,
+    # so a new user gets it written into their own tvmail.conf (and needs no ~/.mail).
+    if "imap" not in mail:
+        try:
+            mu = open(os.path.expanduser("~/.mail"), encoding="utf-8", errors="replace").read()
+        except OSError:
+            mu = ""
+        mm = re.search(r'mailbox-pattern\s+"?(imaps?)://(?:([^@/:"]+)@)?([^:/"]+)(?::(\d+))?', re.sub(r"#.*", "", mu))  # allowlist secret: a regex, no secret
+        if mm:
+            scheme, muser, mhost, mport = mm.groups()
+            got = {"host": mhost, "ssl": "true" if scheme == "imaps" else "false", "port": mport or ("993" if scheme == "imaps" else "143")}
+            if muser:
+                got["user"] = tpl(muser)
+            mail["imap"] = got
     if mail:
         if mc.get("service", "mode", fallback=""):
             mail["mode"] = mc.get("service", "mode")

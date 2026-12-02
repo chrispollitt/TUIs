@@ -19,6 +19,10 @@ import time
 import unittest
 
 os.environ.setdefault("TVMAIL_NO_CONTACTS", "1")     # tests never reach for the address book on a server
+# tests must not pick up this machine's own Floyd settings (/etc/tvchat/floyd-client.conf) or its auth vault
+os.environ["TVFLOYD_SYSTEM_CONF"] = "none"
+os.environ["TVFLOYD_AUTH"] = "none"
+os.environ["TVFLOYD_AUTOSETUP"] = "off"
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent

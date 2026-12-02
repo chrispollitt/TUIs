@@ -2216,6 +2216,52 @@ def _has_secret(host, user):
     return False
 
 
+def _vault_cmd():
+    """The LAN vault's `auth` command ($TVFLOYD_AUTH: a path, or none), or ""."""
+    v = os.environ.get("TVFLOYD_AUTH", "").strip()
+    return "" if v.lower() == "none" else (v or shutil.which("auth") or "")
+
+
+def _vault_has(scheme, host, user):
+    """Does the vault hold this login?  Only the exit status is looked at: the secret on its output is thrown away."""
+    auth = _vault_cmd()
+    if not auth:
+        return False
+    try:
+        return subprocess.run([auth, "get", scheme, host, user], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=15).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+_VAULT_OFFERED = [False]
+
+
+def _password_step(steps, host, user, what, scheme="imaps"):
+    """A missing password.  Floyd never sees one: when the vault holds this login he has the vault write ~/.mu-tickets
+    (`auth render tickets`, one step however many logins are missing); otherwise the person runs tv-passwords-setup,
+    which asks once (hidden), tries the servers, and files the tickets."""
+    if _vault_has(scheme, host, user):
+        if not _VAULT_OFFERED[0]:
+            _VAULT_OFFERED[0] = True
+
+            def fix():
+                try:
+                    rc = subprocess.run([_vault_cmd(), "render", "tickets"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL, timeout=60).returncode
+                except (OSError, subprocess.SubprocessError):
+                    rc = 1
+                return ("the auth vault wrote ~/.mu-tickets (I never saw a password)" if rc == 0 else
+                        "the auth vault would not write ~/.mu-tickets (locked? ssh -t cpbee auth unlock); then try again, "
+                        "or run tv-passwords-setup")
+            steps.append(WizStep("todo", "no password for %s on %s in ~/.netrc or ~/.mu-tickets (%s): the auth vault has it, so "
+                                         "the vault can write ~/.mu-tickets for you (I never see a password)" % (user, host, what), fix))
+        return
+    steps.append(WizStep("you", "no password for %s on %s in ~/.netrc or ~/.mu-tickets (%s): in a terminal run  "
+                                "tv-passwords-setup  (it asks once, hidden, tries the servers, and files it; I never handle "
+                                "a password)" % (user, host, what)))
+
+
 class WizStep(object):
     def __init__(self, state, title, fix=None, detail=""):
         self.state, self.title, self.fix, self.detail = state, title, fix, detail     # state: ok | todo | you
@@ -2353,9 +2399,10 @@ def first_run_setup(app):
         with open(os.path.join(_state_dir(), "first-setup-%s.txt" % app), "w", encoding="utf-8") as fh:
             fh.write("\n".join(lines) + "\n")
         done = sum(1 for l in lines if l.startswith("Done:"))
+        word = ("  No password is filed yet: in a terminal run  tv-passwords-setup  (asks once, hidden), then restart."
+                if any("no password for" in l for l in lines if l.startswith("Still yours:")) else "")
         spool_write(app, "Floyd", "info", "First run: I set %s up for %s (%d step%s).  What I did: ~/.local/state/tvfloyd/"
-                    "first-setup-%s.txt.  Passwords are still yours to add." % (app, local_user() or "you", done,
-                                                                              "" if done == 1 else "s", app))
+                    "first-setup-%s.txt.%s" % (app, local_user() or "you", done, "" if done == 1 else "s", app, word))
         return lines
     except Exception:
         return None
@@ -2365,6 +2412,7 @@ def wizard_steps(app, m, manifest=None, cas=None):
     """The checks, as WizStep objects; MANIFEST / CAS (name -> {name, pem}) are what the master sent (None: not asked)."""
     cas = cas or {}
     steps = []
+    _VAULT_OFFERED[0] = False
     host = m["server"].rpartition(":")[0] if m["server"].endswith(":%d" % GATE_PORT) else m["server"]
     apps = _setup_for_apps(m)
     sysm = system_master()
@@ -2426,8 +2474,7 @@ def wizard_steps(app, m, manifest=None, cas=None):
                 return "tvcal: calendar %s (user %s), certificate %s" % (cal["url"], cal.get("user", "-"), p or "unchanged")
             steps.append(WizStep("todo", "tvcal's calendar server is not %s here" % cal["url"], fix))
         if cal.get("user") and not _has_secret(cal["url"].split("/")[2].split(":")[0], cal["user"]):
-            steps.append(WizStep("you", "no password for %s on %s in ~/.netrc or ~/.mu-tickets: run  auth render tickets  "
-                                        "(the vault writes it; I never handle passwords)" % (cal["user"], cal["url"].split("/")[2].split(":")[0])))
+            _password_step(steps, cal["url"].split("/")[2].split(":")[0], cal["user"], "tvcal's calendar", "https")
     if any(a == "tvmail" for a, _ in apps):
         steps.extend(_wizard_tvmail_steps(manifest, cas, ca_path, put_ca))
     tvchat_path = wiz_conf_path("tvchat")
@@ -2484,8 +2531,8 @@ def wizard_steps(app, m, manifest=None, cas=None):
             who = (acc.get("opts") or {}).get("sasl") or (acc.get("opts") or {}).get("imap_user")
             h = (acc.get("opts") or {}).get("host") or (acc.get("opts") or {}).get("imap_server")
             if who and h and not _has_secret(h, who):
-                steps.append(WizStep("you", "no password for %s on %s in ~/.netrc or ~/.mu-tickets (the %s account): add it with "
-                                            "your auth vault" % (who, h, acc.get("display", ident))))
+                _password_step(steps, h, who, "the %s account" % acc.get("display", ident),
+                               "imaps" if acc.get("protocol") == "deltachat" else "irc")
     if m.get("server"):
         if _relay_pid():
             steps.append(WizStep("ok", "the notification relay runs"))
@@ -2574,8 +2621,7 @@ def _wizard_tvmail_steps(manifest, cas, ca_path, put_ca):
                 "[%s] %s" % (s, k) for s, k, _v in put), fix))
         imap = mail.get("imap") or {}
         if imap.get("host") and imap.get("user") and not _has_secret(imap["host"], imap["user"]):
-            steps.append(WizStep("you", "no password for %s on %s in ~/.netrc or ~/.mu-tickets (tvmail's mail login): add it with "
-                                        "your auth vault" % (imap["user"], imap["host"])))
+            _password_step(steps, imap["host"], imap["user"], "tvmail's mail login")
     key = tm.get("ca")
     if key and (cas.get(key) or {}).get("pem") and (conf_get(path, "imap", "host") or ((tm.get("mail") or {}).get("imap") or {}).get("host")):
         want = ca_path("tvmail", key)
@@ -2693,6 +2739,8 @@ def _wiz_report(app, m, arg):
                     out.append("Could not do step %d: %s" % (i, e.strerror or e))
         if not out:
             out.append("Nothing to do there.")
+        if arg.lower() == "all":                      # what Floyd cannot do: say so, so a first run does not end in silence
+            out += ["Still yours: " + st.title for st in steps if st.state == "you"]
         out.append("Restart the app(s) I changed to pick it up.")
         return out
     out.append("Setup check (master %s, this machine %s):" % (m["server"], m["machine"]))

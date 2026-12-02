@@ -15,6 +15,11 @@ import sys
 import tempfile
 import unittest
 
+# tests must not pick up this machine's own Floyd settings (/etc/tvchat/floyd-client.conf) or its auth vault
+os.environ["TVFLOYD_SYSTEM_CONF"] = "none"
+os.environ["TVFLOYD_AUTH"] = "none"
+os.environ["TVFLOYD_AUTOSETUP"] = "off"
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 BACKEND = os.path.join(HERE, "..", "backend", "tvcal-backend")
 

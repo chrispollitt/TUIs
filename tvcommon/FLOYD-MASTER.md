@@ -239,3 +239,18 @@ from anyone else (tvchat's own admin check, by services account, only covers IRC
   IRC admin check has already been made).  It is read from there only, never from `/etc/tvchat/floyd-client.conf`, and goes out
   only with claude / poll requests.
 - Still not authenticated per person: whoever holds the admin token is an admin.  Per-user tokens are the real fix (phase 5).
+
+## Update 2026-12-01 (night): the IMAP host in the manifest, and passwords
+Found on Michelle's first real first run: tvmail started in remote mode with "no IMAP host", and no password was filed.
+- **The IMAP host.**  The reference tvmail.conf often has no `[imap] host`: tvmail takes the mailbox from GNU Mailutils' `~/.mail`
+  (`mailbox-pattern "imap://chris@cpbee:143/INBOX"`), so the manifest's `tvmail.mail` had only `[smtp]`.  The builder now reads
+  `~/.mail` as tvmail does when `[imap]` has no host, so the manifest names host, port (143, or 993 for imaps), ssl (false / true)
+  and the user as `@USER@`, and `!setup` writes them into the user's own tvmail.conf (no `~/.mail` needed).  Re-run
+  `floyd-wizard-on-cpbee.sh` after updating.
+- **Passwords: still never Floyd's.**  A missing password is one of two steps, never a typed secret:
+  - the LAN vault (`auth`) holds the login (`auth get SCHEME HOST USER` succeeds; only its exit status is read, its output is thrown
+    away): a `todo` that has the vault write `~/.mu-tickets` (`auth render tickets`; one step however many logins are missing);
+  - otherwise a `you` step: run `tv-passwords-setup` in a terminal (hidden prompt, tries IMAPS and Radicale, files the tickets that
+    were accepted).  It now ships with tvmail's `make install` (`bin/tv-passwords-setup`, from `tvcommon/tv-passwords-setup.sh`).
+  `$TVFLOYD_AUTH` names another `auth` or `none`.  `!setup all` now ends with "Still yours: ..." for what Floyd cannot do, and the
+  first-run toast says to run `tv-passwords-setup` when a password is missing.
