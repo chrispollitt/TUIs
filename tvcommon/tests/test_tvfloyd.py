@@ -268,6 +268,59 @@ class TestMaster(unittest.TestCase):
         self.assertEqual(got, ["Claude: 42 is the answer"])
         self.assertIsNone(tvf.claude_poll(cfg))
 
+    ADMIN = "adm1n-s3cret"  # allowlist secret: test value
+
+    def test_claude_is_for_admins_only_when_the_gate_has_an_admin_token(self):
+        self.gate.admin_token = self.ADMIN  # allowlist secret: a name, not a value
+        r = tvf.master_call(self.m, {"op": "claude", "text": "hi", "who": "michelle"})       # the shared token alone
+        self.assertTrue(r["ok"])
+        self.assertIn("Only Floyd's admins", r["lines"][0])
+        self.assertNotIn("job", r)
+        self.assertEqual(tvf.master_call(self.m, {"op": "poll", "job": "1"}), {"ok": False, "error": "admin"})
+        wrong = dict(self.m, admin_token="nope")
+        self.assertIn("Only Floyd's admins", tvf.master_call(wrong, {"op": "claude", "text": "hi"})["lines"][0])
+        right = dict(self.m, admin_token=self.ADMIN)  # allowlist secret: a name, not a value
+        self.assertIn("asleep", tvf.master_call(right, {"op": "claude", "text": "hi"})["lines"][0])   # in: Claude is off here
+        self.assertTrue(tvf.master_alive(self.m))                                              # everything else: the shared token
+        self.assertTrue(tvf.master_call(self.m, {"op": "say", "text": "!about", "level": "chatty", "who": "m"})["ok"])
+        self.assertEqual(self.gate.handle(('{"token":"%s","op":"claude","admin_token":"%s"}' % (self.TOKEN, self.TOKEN)).encode())
+                         ["lines"][0][:4], "Only")                                             # the shared token is not the admin one
+
+    def test_without_an_admin_token_the_gate_stays_open_and_says_so(self):
+        self.assertEqual(self.gate.admin_token, "")
+        self.assertIn("asleep", tvf.master_call(self.m, {"op": "claude", "text": "hi"})["lines"][0])
+        g = tvf.FloydGate(self.loop, self.mem, self.TOKEN, self.cfg, "127.0.0.1", 0, admin_token=self.TOKEN)  # allowlist secret: a name, not a value
+        self.assertRaises(ValueError, g.start)                                                  # one secret for both: refused
+
+    def test_the_admin_token_comes_from_the_users_own_section_only(self):
+        p = os.path.join(self.tmp, "sys.conf")
+        with open(p, "w") as fh:
+            fh.write("[floyd]\nserver = 127.0.0.1:%d\ntoken = %s\nadmin_token = %s\n" % (self.port, self.TOKEN, self.ADMIN))
+        os.environ["TVFLOYD_SYSTEM_CONF"] = p
+        self.assertEqual(tvf.master_settings(lambda k, d: d)["admin_token"], "")               # /etc never hands it out
+        mine = tvf.master_settings(lambda k, d: {"admin_token": self.ADMIN}.get(k, d))
+        self.assertEqual(mine["admin_token"], self.ADMIN)
+
+    def test_an_admin_asks_claude_through_the_master_end_to_end(self):
+        script = os.path.join(self.tmp, "fakeclaude")
+        with open(script, "w") as fh:
+            fh.write("#!/bin/sh\ncat >/dev/null\necho 42 is the answer\n")
+        os.chmod(script, 0o755)
+        self.gate.admin_token = self.ADMIN  # allowlist secret: a name, not a value
+        self.gate.claude_cfg = tvf.claude_settings(lambda k, d: {"claude_cmd": script}.get(k, d))
+        mine = {"server": self.m["server"], "token": self.TOKEN, "admin_token": self.ADMIN}  # allowlist secret: a name, not a value
+        cfg = tvf.claude_settings(lambda k, d: mine.get(k, d))
+        self.assertTrue(tvf.claude_start("what is it", cfg))
+        got = None
+        for _ in range(100):
+            got = tvf.claude_poll(cfg)
+            if got:
+                break
+            time.sleep(0.1)
+        self.assertEqual(got, ["Claude: 42 is the answer"])
+        other = tvf.claude_settings(lambda k, d: {"server": self.m["server"], "token": self.TOKEN}.get(k, d))
+        self.assertIn("Only Floyd's admins", " ".join(tvf.claude_start("again", other)))        # a user without it is told so
+
     def test_bad_requests(self):
         self.assertEqual(self.gate.handle(b"not json")["ok"], False)
         self.assertEqual(self.gate.handle(b"[]")["ok"], False)

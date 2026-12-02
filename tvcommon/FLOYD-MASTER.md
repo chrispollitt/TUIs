@@ -227,3 +227,15 @@ in every user's own conf.
   reads its config: if the machine has system-wide Floyd settings and the master answers, it does `!setup all` for them, leaves a
   conf file so it does not repeat, writes the report to `~/.local/state/tvfloyd/first-setup-<app>.txt` and sends a toast.  With no
   master, or the master away, nothing happens and the next start tries again.  `$TVFLOYD_AUTOSETUP=off` switches it off.
+
+## Update 2026-12-01 (later): `!claude` through the gate is for admins
+The shared token proves only "a machine on the LAN", and the `who` a client sends is not checked, so the gate could not tell an admin
+from anyone else (tvchat's own admin check, by services account, only covers IRC).  The gate now has an optional second secret:
+- Server: `gate_admin_token_file` (or `gate_admin_token`) on the floyd account; it must differ from the gate token.  With it set,
+  `op = claude` and `op = poll` need a matching `admin_token` in the request; without, the reply is "Only Floyd's admins can wake Claude"
+  (poll: `{"ok": false, "error": "admin"}`) and a warning is logged.  Everything else (say, events, setup, publish) still needs only the
+  shared token.  With none set the gate behaves as before (open) and logs a warning at start.
+- Client: `admin_token` (or `admin_token_cmd`) in the user's own `[floyd]` section, or in a tvchat Floyd account's options (where the
+  IRC admin check has already been made).  It is read from there only, never from `/etc/tvchat/floyd-client.conf`, and goes out
+  only with claude / poll requests.
+- Still not authenticated per person: whoever holds the admin token is an admin.  Per-user tokens are the real fix (phase 5).

@@ -193,6 +193,11 @@ claude_dir      = ~
 #gate_listen    = 192.168.10.1
 # the shared secret (a file, mode 640 root:floyd, is better than gate_token = ...)
 #gate_token_file = /etc/tvchat/floyd-gate.token
+# A SECOND secret for the admins: with it set, the gate lets only a client that sends it ask Claude (op claude / poll); the shared
+# token above only proves "a machine on the LAN", and the name a client gives is not checked.  Unset = every client with the shared token
+# can ask Claude (the gate logs a warning).  A file, mode 640 root:floyd, different from the shared token.  An admin puts the same
+# value as  admin_token = ...  in their own [floyd] (never in the /etc file).
+#gate_admin_token_file = /etc/tvchat/floyd-gate-admin.token
 # The sentinel (needs the gate): every 30 s he checks the server and tells every machine's toasts when something
 # changes: a service down (and back), the outside hosts mail depends on, a stuck mail queue, a full disk, and a
 # shutdown of the server (scheduled or begun).  A check must fail twice in a row (the queue: four times) first.

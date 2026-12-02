@@ -39,6 +39,7 @@
 even when /etc names a master.
 #server = cpbee            # HOST or HOST:PORT (default port 7077)
 #token = ...               # the shared secret from the server's floyd-gate.token
+#admin_token = ...         # admins only: lets !claude run on the master (its floyd-gate-admin.token); keep it out of /etc
 #server_timeout = 2        # seconds before giving up (a miss is not retried for a minute)
 #level = chatty
 # !claude QUESTION in his window asks the Claude CLI (read-only: only the tools named in claude_tools, no
