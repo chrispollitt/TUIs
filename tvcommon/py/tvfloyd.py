@@ -1555,21 +1555,58 @@ def _secret_from_cmd(cmd, timeout=15):
     return lines[0].strip() if lines else ""
 
 
+# The machine's own Floyd settings, shared by every user of it: the master's name and the central token.  `make install`
+# writes it (tvcommon/floyd-system-conf.sh); `!setup join` writes it when it may.  A user's own [floyd] section wins over
+# it, key by key; TVFLOYD_SYSTEM_CONF=none switches it off (the tests do), another path replaces it.
+SYSTEM_CONF = "/etc/tvchat/floyd-client.conf"
+
+
+def system_conf_path():
+    p = os.environ.get("TVFLOYD_SYSTEM_CONF", "").strip()
+    return "" if p.lower() == "none" else (p or SYSTEM_CONF)
+
+
+def system_master():
+    """{"server", "token", "server_timeout", "machine"} (only the keys that are set) from the system-wide conf; {} when
+    there is none."""
+    p = system_conf_path()
+    if not p or not os.path.isfile(p):
+        return {}
+    got = {k: conf_get(p, "floyd", k).strip() for k in ("server", "token", "server_timeout", "machine")}
+    return {k: v for k, v in got.items() if v}
+
+
+def _same_master(a, b):
+    def norm(s):
+        s = (s or "").strip().lower()
+        return s if ":" in s else s + ":%d" % GATE_PORT
+    return norm(a) == norm(b)
+
+
 def master_settings(get):
-    """get(key, default) reads the app's [floyd] section.  Empty server = local only."""
-    server = (get("server", "") or "").strip()
-    if not server or server.lower() in ("no", "none", "off", "local"):
+    """get(key, default) reads the app's [floyd] section.  Empty server = the system-wide one (/etc), else local only."""
+    own = (get("server", "") or "").strip()
+    if own.lower() in ("no", "none", "off", "local"):
+        return {"server": "", "token": "", "timeout": 2.0, "machine": ""}
+    sysm = system_master()
+    server = own or sysm.get("server", "")
+    if not server:
         return {"server": "", "token": "", "timeout": 2.0, "machine": ""}
     if ":" not in server:
         server += ":%d" % GATE_PORT
+    # the central token only ever goes to the central master: a user who names another server brings its token
+    shared = sysm if (not own or _same_master(own, sysm.get("server", ""))) else {}
     try:
-        t = float(str(get("server_timeout", "") or 2).strip())
+        t = float(str(get("server_timeout", "") or shared.get("server_timeout") or 2).strip())
     except ValueError:
         t = 2.0
-    machine = re.sub(r"[^\w.-]", "", (get("machine", "") or "").strip() or socket.gethostname().split(".")[0]).lower()[:32]
+    machine = re.sub(r"[^\w.-]", "", (get("machine", "") or "").strip() or sysm.get("machine", "")
+                     or socket.gethostname().split(".")[0]).lower()[:32]
     token = (get("token", "") or "").strip()
     if not token:                     # [floyd] token_cmd: an option (e.g. `auth get floyd hub`); empty = the token line is the default
         token = _secret_from_cmd((get("token_cmd", "") or "").strip())
+    if not token:
+        token = shared.get("token", "")                    # the system-wide token (/etc/tvchat/floyd-client.conf)
     return {"server": server, "token": token, "timeout": max(0.2, min(t, 30.0)),  # allowlist secret: read from the config, not a literal
             "machine": machine or "unknown"}
 
@@ -2037,6 +2074,7 @@ def send_note(m, target, text, level="info"):
 # Floyd can fix ("todo") and what only you can ("you"); `!setup N` or `!setup all` does it.  Every file he changes is
 # first copied to BAK/ beside it.  He never handles a password: a missing one is only reported.
 WIZ_APPS = ("tvcal", "tvmail", "tvchat")
+WIZ_OLD_CONFS = {"tvchat": ("~/.config/tvmail/tvchat.conf",)}       # where chat's config lived until tvchat 0.1.0
 _BAKED = set()
 
 
@@ -2166,15 +2204,158 @@ def _setup_for_apps(m):
     return [(a, wiz_conf_path(a)) for a in WIZ_APPS if _wiz_installed(a)]
 
 
+def conf_remove_key(path, section, key):
+    """Drop KEY from [SECTION], keeping everything else.  True when a line went."""
+    lines = _conf_lines(path)
+    head = re.compile(r"^\[%s\]\s*$" % re.escape(section), re.I)
+    start = next((i for i, l in enumerate(lines) if head.match(l)), None)
+    if start is None:
+        return False
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("[")), len(lines))
+    rx = re.compile(r"^\s*%s\s*=" % re.escape(key), re.I)
+    keep = [l for i, l in enumerate(lines) if not (start < i < end and rx.match(l))]
+    if len(keep) == len(lines):
+        return False
+    _conf_write(path, keep)
+    return True
+
+
+# -- whose setup it is ------------------------------------------------------------------------------------
+# The master's manifest is built from one person's working configs.  From manifest version 2 on it carries @USER@ (the
+# login) and @NICK@ (the chat name) where that person's own name was, and every machine fills in its own user's: so
+# !setup gives each user their own calendar, accounts and mail login, never the reference user's.
+def local_user():
+    """The login of whoever runs this ($TVFLOYD_USER overrides), lower case."""
+    u = os.environ.get("TVFLOYD_USER") or os.environ.get("USER") or os.environ.get("USERNAME") or ""
+    if not u:
+        try:
+            import getpass
+            u = getpass.getuser()
+        except Exception:
+            u = ""
+    return re.sub(r"[^\w.-]", "", u.strip().lower())
+
+
+def local_nick():
+    """The user's name in chat: $TVFLOYD_NICK, or a `nick =` in any tv* [floyd] section, or the login."""
+    n = os.environ.get("TVFLOYD_NICK", "").strip()
+    for a in WIZ_APPS:
+        n = n or conf_get(wiz_conf_path(a), "floyd", "nick").strip()
+    return re.sub(r"[^\w.-]", "", n) or local_user()
+
+
+def _fill(obj, subs):
+    if isinstance(obj, str):
+        for k, v in subs.items():
+            obj = obj.replace(k, v)
+        return obj
+    if isinstance(obj, list):
+        return [_fill(x, subs) for x in obj]
+    if isinstance(obj, dict):
+        return {k: _fill(v, subs) for k, v in obj.items()}
+    return obj
+
+
+def _personal_manifest(manifest):
+    """(the manifest with this user's name filled in, a note for the report or "").  An old manifest (version 1) names its
+    builder, not whoever asks: for anyone else its user-specific parts (calendar, chat accounts, mail login) are dropped
+    and the note says why, rather than copying someone else's accounts."""
+    me = local_user()
+    ref = (manifest.get("reference_user") or (manifest.get("calendar") or {}).get("user") or "").strip().lower()
+    note = ""
+    try:
+        version = int(manifest.get("version", 1))
+    except (TypeError, ValueError):
+        version = 1
+    if version < 2 and ref and me and ref != me:
+        manifest = {k: v for k, v in manifest.items() if k not in ("calendar", "accounts")}
+        if isinstance(manifest.get("tvmail"), dict):
+            manifest["tvmail"] = {k: v for k, v in manifest["tvmail"].items() if k != "mail"}
+        note = ("the master's setup is %s's own (an old manifest that names %s, not %s): I leave the calendar, the chat "
+                "accounts and the mail login alone; the server's admin rebuilds it with floyd-wizard-on-cpbee.sh" % (ref, ref, me))
+    return _fill(manifest, {"@USER@": me, "@NICK@": local_nick()}), note
+
+
+def _system_writable(path):
+    """May this process write the system-wide conf (it is root, or the file / its directory is open to it)?"""
+    if not path:
+        return False
+    if os.path.exists(path):
+        return os.access(path, os.W_OK)
+    d = os.path.dirname(path)
+    while d and not os.path.exists(d):
+        d = os.path.dirname(d)
+    return bool(d) and os.access(d, os.W_OK)
+
+
+def _ensure_conf(app):
+    """Make sure APP's conf file exists (a first run leaves one behind, so !setup is not repeated)."""
+    path = wiz_conf_path(app)
+    if os.path.exists(path):
+        return path
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        fh.write("# %s.conf - made by Floyd's !setup on %s for %s.  The master Floyd's name and token are not here: they are\n"
+                 "# in %s, shared by every user of this machine.\n" % (app, time.strftime("%Y-%m-%d"), local_user() or "you",
+                                                                       system_conf_path() or "/etc/tvchat/floyd-client.conf"))
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+    return path
+
+
+def first_run_setup(app):
+    """The first time a user starts APP (they have no ~/.config/APP/APP.conf yet) on a machine that knows its master Floyd
+    (the system-wide settings in /etc): run `!setup all` for them.  Returns the report lines, or None when it did not run
+    (they have a config, no master is known or reachable, or $TVFLOYD_AUTOSETUP is off).  Never raises; never handles a
+    password.  The report is also left as a toast and in ~/.local/state/tvfloyd/first-setup-APP.txt."""
+    try:
+        if os.environ.get("TVFLOYD_AUTOSETUP", "").strip().lower() in ("off", "no", "0", "none", "false"):
+            return None
+        if app not in WIZ_APPS or os.path.exists(wiz_conf_path(app)) or os.environ.get(app.upper() + "_CONF"):
+            return None                                   # (a $TVMAIL_CONF etc. names the file on purpose: leave it alone)
+        if any(os.path.exists(os.path.expanduser(p)) for p in WIZ_OLD_CONFS.get(app, ())):
+            return None                                   # a config of the old place: theirs, not a new user's
+        m = master_settings(lambda k, d: d)
+        if not m["server"] or not m["token"] or not master_alive(m):
+            return None
+        os.makedirs(os.path.dirname(wiz_conf_path(app)), exist_ok=True)      # this app is installed, whatever `which` says
+        lines = wizard_command("!setup all", app, m) or []
+        _ensure_conf(app)
+        os.makedirs(_state_dir(), mode=0o700, exist_ok=True)
+        with open(os.path.join(_state_dir(), "first-setup-%s.txt" % app), "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+        done = sum(1 for l in lines if l.startswith("Done:"))
+        spool_write(app, "Floyd", "info", "First run: I set %s up for %s (%d step%s).  What I did: ~/.local/state/tvfloyd/"
+                    "first-setup-%s.txt.  Passwords are still yours to add." % (app, local_user() or "you", done,
+                                                                              "" if done == 1 else "s", app))
+        return lines
+    except Exception:
+        return None
+
+
 def wizard_steps(app, m, manifest=None, cas=None):
     """The checks, as WizStep objects; MANIFEST / CAS (name -> {name, pem}) are what the master sent (None: not asked)."""
     cas = cas or {}
     steps = []
     host = m["server"].rpartition(":")[0] if m["server"].endswith(":%d" % GATE_PORT) else m["server"]
     apps = _setup_for_apps(m)
+    sysm = system_master()
+    system_ok = bool(sysm.get("token") and sysm["token"] == m["token"] and _same_master(sysm.get("server", ""), m["server"]))
     for a, path in apps:
-        ok = (conf_get(path, "floyd", "server") == host and conf_get(path, "floyd", "token") == m["token"])
-        if ok:
+        own_server, own_token = conf_get(path, "floyd", "server"), conf_get(path, "floyd", "token")
+        if system_ok and not own_token and (not own_server or _same_master(own_server, m["server"])):
+            steps.append(WizStep("ok", "%s talks to the master Floyd (the system-wide settings, %s)" % (a, system_conf_path())))
+        elif system_ok and own_token == m["token"] and (not own_server or _same_master(own_server, m["server"])):
+            def fix(a=a, path=path):                     # the central token belongs in /etc, not in each user's file
+                conf_remove_key(path, "floyd", "token")
+                if conf_get(path, "floyd", "server"):
+                    conf_remove_key(path, "floyd", "server")
+                return "%s: the central token and server are no longer in %s (the system-wide ones in %s apply)" % (
+                    a, path, system_conf_path())
+            steps.append(WizStep("todo", "%s keeps its own copy of the central token in %s; the system-wide one covers it" % (a, path), fix))
+        elif own_server == host and own_token == m["token"]:
             steps.append(WizStep("ok", "%s talks to the master Floyd" % a))
         else:
             def fix(a=a, path=path):
@@ -2186,6 +2367,9 @@ def wizard_steps(app, m, manifest=None, cas=None):
     if manifest is None:
         steps.append(WizStep("you", "the master did not send its setup (an older master, or no setup file on the server)"))
         return steps
+    manifest, note = _personal_manifest(manifest)
+    if note:
+        steps.append(WizStep("you", note))
 
     def ca_path(a, key):
         return os.path.join(os.path.dirname(wiz_conf_path(a)), (cas.get(key) or {}).get("name") or "cpbee-ca.pem")
@@ -2276,7 +2460,7 @@ def wizard_steps(app, m, manifest=None, cas=None):
             if who and h and not _has_secret(h, who):
                 steps.append(WizStep("you", "no password for %s on %s in ~/.netrc or ~/.mu-tickets (the %s account): add it with "
                                             "your auth vault" % (who, h, acc.get("display", ident))))
-    if any(conf_get(p, "floyd", "server") for _a, p in apps):
+    if m.get("server"):
         if _relay_pid():
             steps.append(WizStep("ok", "the notification relay runs"))
         else:
@@ -2335,11 +2519,39 @@ def _wizard_tvmail_steps(manifest, cas, ca_path, put_ca):
                 _services_add(path, "lists")
                 return "tvmail: Lists service %s, and lists in the Services pane" % lists["address"]
             steps.append(WizStep("todo", "tvmail has no Lists service for %s here" % lists["address"], fix))
-        if conf_get(path, "service", "mode", "local").strip().lower() != "remote":
+        if conf_get(path, "service", "mode", "local").strip().lower() != "remote" and \
+                not ((tm.get("mail") or {}).get("mode") == "remote" and not conf_get(path, "service", "mode")):  # "mail" sets it, below
             steps.append(WizStep("you", "tvmail's Lists needs remote mode: set [service] mode = remote and fill in [imap] and "
                                         "[smtp] (Floyd does not know your mail login)"))
+    mail = tm.get("mail")                  # {"mode", "imap": {...}, "smtp": {...}}: the mail login, with this user's name in it
+    if mail:
+        ref = (manifest.get("reference_user") or "").strip().lower()
+        me = local_user()
+        put = []                            # (section, key, value) that are missing, or still name the reference user
+        if mail.get("mode") and not conf_get(path, "service", "mode"):
+            put.append(("service", "mode", mail["mode"]))
+        for sect in ("imap", "smtp"):
+            for k, v in (mail.get(sect) or {}).items():
+                cur = conf_get(path, sect, k).strip()
+                if not cur or (k == "user" and ref and ref != me and cur.lower() == ref):
+                    put.append((sect, k, str(v)))
+        if not put:
+            steps.append(WizStep("ok", "tvmail's mail login is set (%s)" % ", ".join(
+                "%s as %s" % (s, conf_get(path, s, "user") or "?") for s in ("imap", "smtp") if mail.get(s))))
+        else:
+            def fix(path=path, put=put):
+                for s, k, v in put:
+                    conf_set(path, s, k, v)
+                return "tvmail: %s in %s (the password is yours to add)" % (
+                    ", ".join("[%s] %s = %s" % x for x in put), path)
+            steps.append(WizStep("todo", "tvmail's mail server settings are missing or name someone else: %s" % ", ".join(
+                "[%s] %s" % (s, k) for s, k, _v in put), fix))
+        imap = mail.get("imap") or {}
+        if imap.get("host") and imap.get("user") and not _has_secret(imap["host"], imap["user"]):
+            steps.append(WizStep("you", "no password for %s on %s in ~/.netrc or ~/.mu-tickets (tvmail's mail login): add it with "
+                                        "your auth vault" % (imap["user"], imap["host"])))
     key = tm.get("ca")
-    if key and (cas.get(key) or {}).get("pem") and conf_get(path, "imap", "host"):
+    if key and (cas.get(key) or {}).get("pem") and (conf_get(path, "imap", "host") or ((tm.get("mail") or {}).get("imap") or {}).get("host")):
         want = ca_path("tvmail", key)
         cur = [conf_get(path, s, "cafile") for s in ("imap", "smtp") if conf_get(path, s, "host")]
         if cur and all(os.path.expanduser(c) == want for c in cur) and os.path.isfile(want):
@@ -2390,15 +2602,29 @@ def wizard_command(text, app, m):
             return ["%s is not answering on port %d: check the name, and that this machine is on the LAN." % (host, GATE_PORT)]
         if not r.get("ok"):
             return ["%s answered, but did not accept that token." % host]
-        path = wiz_conf_path(app)
-        conf_set(path, "floyd", "server", host)
-        conf_set(path, "floyd", "token", token)
-        conf_set(path, "floyd", "machine", probe["machine"])
+        sysp = system_conf_path()
+        if _system_writable(sysp):                  # the central token is the machine's, not each user's: /etc when we may
+            conf_set(sysp, "floyd", "server", host)
+            conf_set(sysp, "floyd", "token", token)
+            conf_set(sysp, "floyd", "machine", probe["machine"])
+            try:
+                os.chmod(sysp, 0o644)               # every user of the machine reads it (conf_set made it 600)
+            except OSError:
+                pass
+            _ensure_conf(app)
+            saved = "saved for every user of this machine in %s" % sysp
+        else:
+            path = wiz_conf_path(app)
+            conf_set(path, "floyd", "server", host)
+            conf_set(path, "floyd", "token", token)
+            conf_set(path, "floyd", "machine", probe["machine"])
+            saved = ("saved in your own %s (I may not write %s: run this as an administrator, or `make install`, to keep the "
+                     "token in /etc for everyone)" % (path, sysp or "the system-wide file")) if sysp else "saved in your own %s" % path
         global _MASTER
         _MASTER = m = probe
         _DOWN.pop(probe["server"], None)
-        head = ["Joined: %s answers (%s quotes, %s facts); this machine is called %s." % (host, r.get("quotes", "?"),
-                                                                                         r.get("facts", "?"), probe["machine"])]
+        head = ["Joined: %s answers (%s quotes, %s facts); this machine is called %s; %s." % (
+            host, r.get("quotes", "?"), r.get("facts", "?"), probe["machine"], saved)]
         return head + _wiz_report(app, m, "")
     dl = re.match(r"^delta\s+(\S+)(?:\s+(\S+))?$", arg, re.I)
     if arg.lower().startswith("delta") and not dl:

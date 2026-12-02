@@ -561,6 +561,10 @@ class TestWizard(unittest.TestCase):
         os.environ["HOME"] = os.path.join(self.tmp, "home")
         os.environ["XDG_STATE_HOME"] = os.path.join(self.tmp, "state")
         os.environ["TVFLOYD_RELAY"] = "none"
+        os.environ["TVFLOYD_SYSTEM_CONF"] = "none"       # no /etc file unless a test makes one
+        os.environ["TVFLOYD_USER"] = "chris"             # the reference user of the manifests below
+        for k in ("TVFLOYD_NICK", "TVFLOYD_AUTOSETUP"):
+            os.environ.pop(k, None)
         tvf._DOWN.clear()
         tvf._SOURCE["last"] = None
         tvf._MASTER = None
@@ -821,6 +825,187 @@ class TestWizard(unittest.TestCase):
         os.remove(self.setup_file)
         rep = self.say("!setup", master=m)
         self.assertIn("the master did not send its setup", rep)
+
+    # ---- the central token lives in /etc, not in each user's file ------------------------------------------------
+    def system_conf(self, server=None, token=None):  # allowlist secret: parameter default
+        p = os.path.join(self.tmp, "etc", "tvchat", "floyd-client.conf")
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w") as fh:
+            fh.write("[floyd]\nserver = %s\ntoken = %s\n" % (server or self.server, token or self.TOKEN))
+        os.environ["TVFLOYD_SYSTEM_CONF"] = p
+        return p
+
+    def test_the_system_wide_conf_gives_the_master_and_the_token_to_every_user(self):
+        nothing = tvf.master_settings(lambda k, d: d)
+        self.assertEqual(nothing["server"], "")                                   # no /etc file, no [floyd]: local only
+        self.system_conf()
+        m = tvf.master_settings(lambda k, d: d)                                   # a user with no [floyd] section at all
+        self.assertEqual((m["server"], m["token"]), (self.server, self.TOKEN))
+        self.assertTrue(tvf.master_alive(m))
+        mine = tvf.master_settings(lambda k, d: {"token": "my-own"}.get(k, d))    # allowlist secret: test value (# their own key wins, key by key)
+        self.assertEqual((mine["server"], mine["token"]), (self.server, "my-own"))  # allowlist secret: test value
+        other = tvf.master_settings(lambda k, d: {"server": "elsewhere"}.get(k, d))
+        self.assertEqual((other["server"], other["token"]), ("elsewhere:%d" % tvf.GATE_PORT, ""))   # never sent to another server
+        for off in ("none", "off", "local"):
+            self.assertEqual(tvf.master_settings(lambda k, d, o=off: {"server": o}.get(k, d))["server"], "")
+        os.environ["TVFLOYD_SYSTEM_CONF"] = "none"
+        self.assertEqual(tvf.master_settings(lambda k, d: d)["server"], "")
+
+    def test_join_writes_the_token_to_etc_when_it_may_and_not_into_the_user_file(self):
+        p = os.path.join(self.tmp, "etc", "tvchat", "floyd-client.conf")
+        os.makedirs(os.path.dirname(p))
+        os.environ["TVFLOYD_SYSTEM_CONF"] = p
+        out = self.say("!setup join %s %s" % (self.server, self.TOKEN))
+        self.assertIn("for every user of this machine in %s" % p, out)
+        self.assertNotIn(self.TOKEN, out)
+        self.assertEqual(tvf.conf_get(p, "floyd", "token"), self.TOKEN)
+        self.assertEqual(tvf.conf_get(p, "floyd", "server"), self.server)
+        mode = os.stat(p).st_mode
+        self.assertEqual(mode & 0o044, 0o044)                                        # every user reads it (Cygwin may add x)
+        self.assertEqual(mode & 0o022, 0)                                            # and only the owner writes it
+        self.assertEqual(self.read("tvcal").count("token"), 0)                      # nothing per user
+        m = tvf.master_settings(lambda k, d: d)
+        self.assertEqual(m["token"], self.TOKEN)
+
+    def test_join_falls_back_to_the_users_own_file_without_the_right_to_write_etc(self):
+        os.environ["TVFLOYD_SYSTEM_CONF"] = "/proc/none/floyd-client.conf"           # a place no one can write
+        out = self.say("!setup join %s %s" % (self.server, self.TOKEN))
+        self.assertIn("saved in your own", out)
+        self.assertEqual(tvf.conf_get(self.path("tvcal"), "floyd", "token"), self.TOKEN)
+
+    def test_setup_is_ok_with_the_system_token_and_removes_a_per_user_copy_of_it(self):
+        self.system_conf()
+        m = tvf.master_settings(lambda k, d: d)
+        rep = self.say("!setup", master=m)
+        for a in ("tvcal", "tvmail", "tvchat"):
+            self.assertIn("ok   %s talks to the master Floyd (the system-wide settings" % a, rep)
+        self.write("tvmail", "[floyd]\nserver = %s\ntoken = %s\nmachine = lap\n[service]\nmode = remote\n" % (self.server, self.TOKEN))
+        rep = self.say("!setup", master=m)
+        self.assertIn("todo tvmail keeps its own copy of the central token", rep)
+        self.assertNotIn(self.TOKEN, rep)
+        self.say("!setup all", master=m)
+        self.assertEqual(tvf.conf_get(self.path("tvmail"), "floyd", "token"), "")
+        self.assertEqual(tvf.conf_get(self.path("tvmail"), "floyd", "server"), "")
+        self.assertEqual(tvf.conf_get(self.path("tvmail"), "floyd", "machine"), "lap")      # the rest of their section stays
+        self.assertEqual(tvf.conf_get(self.path("tvmail"), "service", "mode"), "remote")
+        self.assertIn("ok   tvmail talks to the master Floyd (the system-wide", self.say("!setup", master=m))
+
+    # ---- !setup sets up the user who runs it -----------------------------------------------------------------------
+    def personal_manifest(self):
+        import json
+        self.tvmail_manifest()
+        self.manifest.update({"version": 2, "reference_user": "chris"})
+        self.manifest["calendar"] = {"url": "https://cpbee:5232/@USER@/calendar/", "user": "@USER@"}
+        self.manifest["accounts"] = [
+            {"id": "lan_chat", "protocol": "irc", "display": "LAN group chat", "autoconnect": True,
+             "opts": {"host": "cpbee", "port": "6697", "nick": "@NICK@", "sasl": "@NICK@"}},
+            {"id": "delta_@USER@", "protocol": "deltachat", "display": "Delta Chat (@USER@)", "autoconnect": True,
+             "opts": {"addr": "@USER@@cpbee.cmnet", "imap_user": "@USER@", "smtp_user": "@USER@", "imap_server": "cpbee"}}]
+        self.manifest["tvmail"]["mail"] = {
+            "mode": "remote",
+            "imap": {"host": "cpbee", "port": "993", "ssl": "true", "user": "@USER@"},
+            "smtp": {"host": "cpbee", "port": "587", "starttls": "true", "auth": "true", "user": "@USER@"}}
+        with open(self.setup_file, "w") as fh:
+            json.dump(self.manifest, fh)
+
+    def test_setup_gives_each_user_their_own_calendar_accounts_and_mail_login(self):
+        self.personal_manifest()
+        os.environ["TVFLOYD_USER"] = "michelle"
+        os.environ["TVFLOYD_NICK"] = "michelle-houle"
+        self.write("tvmail", "[service]\nmode = remote\n\n[smtp]\nhost = cpbee\nuser = chris\n")     # copied from chris
+        out, m = self.join()
+        rep = self.say("!setup", master=m)
+        self.assertIn("todo tvcal's calendar server is not https://cpbee:5232/michelle/calendar/ here", rep)
+        self.assertIn("todo tvchat lacks the Delta Chat (michelle) account (deltachat)", rep)
+        self.assertIn("tvmail's mail server settings are missing or name someone else: [imap] host", rep)
+        self.assertIn("you  no password for michelle on cpbee", rep)
+        self.assertIn("you  no password for michelle-houle on cpbee", rep)
+        self.assertNotIn("chris", rep)
+        self.say("!setup all", master=m)
+        self.assertEqual(tvf.conf_get(self.path("tvcal"), "server", "url"), "https://cpbee:5232/michelle/calendar/")
+        self.assertEqual(tvf.conf_get(self.path("tvcal"), "server", "user"), "michelle")
+        self.assertEqual(tvf.conf_get(self.path("tvchat"), "chat", "autoconnect"), "a, lan_chat, delta_michelle")
+        self.assertEqual(tvf.conf_get(self.path("tvchat"), "account:lan_chat", "nick"), "michelle-houle")
+        self.assertEqual(tvf.conf_get(self.path("tvchat"), "account:lan_chat", "sasl"), "michelle-houle")
+        self.assertEqual(tvf.conf_get(self.path("tvchat"), "account:delta_michelle", "addr"), "michelle@cpbee.cmnet")
+        p = self.path("tvmail")
+        self.assertEqual(tvf.conf_get(p, "imap", "user"), "michelle")
+        self.assertEqual(tvf.conf_get(p, "smtp", "user"), "michelle")                            # was chris
+        self.assertEqual(tvf.conf_get(p, "smtp", "port"), "587")
+        self.assertEqual(tvf.conf_get(p, "imap", "host"), "cpbee")
+        for f in ("tvcal", "tvmail", "tvchat"):
+            self.assertNotIn("chris", self.read(f), f)                                           # nothing of the reference user
+        self.assertNotIn("@USER@", self.read("tvchat") + self.read("tvcal") + self.read("tvmail"))
+        self.assertNotIn("@NICK@", self.read("tvchat"))
+        self.assertNotIn("todo tvmail's mail", self.say("!setup", master=m))
+
+    def test_the_reference_user_gets_the_same_values_back(self):
+        self.personal_manifest()                                                                  # TVFLOYD_USER is chris
+        os.environ["TVFLOYD_NICK"] = "chris-pollitt"
+        out, m = self.join()
+        self.say("!setup all", master=m)
+        self.assertEqual(tvf.conf_get(self.path("tvcal"), "server", "user"), "chris")
+        self.assertIn("account:delta_chris", tvf.conf_sections(self.path("tvchat")))
+        self.assertEqual(tvf.conf_get(self.path("tvchat"), "account:lan_chat", "nick"), "chris-pollitt")
+
+    def test_an_old_manifest_is_not_copied_to_someone_else(self):
+        out, m = self.join()                                                                      # the version 1 manifest of setUp
+        os.environ["TVFLOYD_USER"] = "michelle"
+        rep = self.say("!setup", master=m)
+        self.assertIn("you  the master's setup is chris's own", rep)
+        self.assertNotIn("calendar server is not", rep)
+        self.assertNotIn("Delta Chat (chris)", rep)
+        self.assertNotIn("lacks the LAN group chat", rep)
+        self.say("!setup all", master=m)
+        self.assertEqual(tvf.conf_get(self.path("tvcal"), "server", "user"), "")                  # nothing of chris's was written
+        self.assertNotIn("delta_chris", self.read("tvchat"))
+
+    # ---- the first run ---------------------------------------------------------------------------------------
+    def fresh_user(self):
+        """A user with the apps installed but no conf files."""
+        self.personal_manifest()
+        for a in ("tvcal", "tvmail", "tvchat"):
+            os.remove(self.path(a))
+        os.environ["TVFLOYD_USER"] = "michelle"
+        os.environ["TVFLOYD_NICK"] = "michelle-houle"
+
+    def test_a_first_run_without_config_runs_setup_for_that_user(self):
+        self.fresh_user()
+        self.system_conf()
+        lines = tvf.first_run_setup("tvmail")
+        self.assertTrue(lines and any(l.startswith("Done:") for l in lines))
+        self.assertEqual(tvf.conf_get(self.path("tvcal"), "server", "user"), "michelle")
+        self.assertEqual(tvf.conf_get(self.path("tvmail"), "imap", "user"), "michelle")
+        self.assertEqual(tvf.conf_get(self.path("tvmail"), "floyd", "token"), "")                  # the token stays in /etc
+        self.assertIn("delta_michelle", self.read("tvchat"))
+        self.assertTrue(os.path.isfile(os.path.join(tvf._state_dir(), "first-setup-tvmail.txt")))
+        self.assertTrue([n for n in os.listdir(os.path.join(tvf.spool_root(), "tvmail")) if n.endswith(".note")])
+        self.assertNotIn(self.TOKEN, open(os.path.join(tvf._state_dir(), "first-setup-tvmail.txt")).read())
+        self.assertIsNone(tvf.first_run_setup("tvmail"))                                            # a config exists now: no rerun
+
+    def test_a_first_run_does_nothing_when_it_should_not(self):
+        self.fresh_user()
+        self.assertIsNone(tvf.first_run_setup("tvmail"))                                            # no master known
+        self.system_conf()
+        os.environ["TVFLOYD_AUTOSETUP"] = "off"
+        self.assertIsNone(tvf.first_run_setup("tvmail"))
+        os.environ.pop("TVFLOYD_AUTOSETUP")
+        os.environ["TVMAIL_CONF"] = self.path("tvmail")                                             # a named file: leave it
+        self.assertIsNone(tvf.first_run_setup("tvmail"))
+        os.environ.pop("TVMAIL_CONF")
+        self.write("tvmail", "[service]\nmode = local\n")                                           # they have a config
+        self.assertIsNone(tvf.first_run_setup("tvmail"))
+        os.makedirs(os.path.join(self.cfgdir, "tvmail"), exist_ok=True)
+        with open(os.path.join(self.cfgdir, "tvmail", "tvchat.conf"), "w") as fh:                   # chat's old place
+            fh.write("[chat]\n")
+        self.assertIsNone(tvf.first_run_setup("tvchat"))
+        self.assertFalse(os.path.exists(self.path("tvchat")))
+
+    def test_a_first_run_with_the_master_away_makes_nothing(self):
+        self.fresh_user()
+        self.system_conf(server="127.0.0.1:1")
+        self.assertIsNone(tvf.first_run_setup("tvcal"))
+        self.assertFalse(os.path.exists(self.path("tvcal")))                                        # tried again next start
 
     def test_conf_helpers_keep_comments_and_do_not_duplicate(self):
         p = self.path("tvmail")

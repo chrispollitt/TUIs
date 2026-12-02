@@ -25,3 +25,9 @@ else
   cmake --install "$BUILD" --prefix "$PREFIX"
 fi
 
+
+# The central Floyd token goes in /etc/tvchat/floyd-client.conf, once for every user of this machine (not in each user's
+# config); it is moved there from the installing user's own config when one holds it.  Never fails the install.
+if [ -f "$here/../tvcommon/floyd-system-conf.sh" ]; then
+  bash "$here/../tvcommon/floyd-system-conf.sh" || echo "floyd: could not set up /etc/tvchat/floyd-client.conf (see above)"
+fi

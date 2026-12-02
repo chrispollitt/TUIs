@@ -3577,6 +3577,11 @@ def cmd_serve(a):
         raw_out.write(("%d %d\n" % (status, len(body))).encode("ascii") + body)
         raw_out.flush()
 
+    try:                                         # a user with no tvmail.conf yet: Floyd's `!setup all` makes theirs (first run)
+        if hasattr(tvf, "first_run_setup"):
+            tvf.first_run_setup("tvmail")
+    except Exception:
+        pass
     try:                                         # the notification relay, when [floyd] server is set
         if hasattr(tvf, "ensure_relay"):
             tvf.ensure_relay(tvf.master_settings(lambda k, d: _conf().get("floyd", k, fallback=d)))
