@@ -13,6 +13,10 @@ spec = importlib.util.spec_from_file_location("tvfloyd", str(PATH))
 tvf = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tvf)
 
+# the tests must not see this machine's own /etc settings or vault
+os.environ["TVFLOYD_SYSTEM_CONF"] = "none"
+os.environ["TVFLOYD_AUTH"] = "none"
+
 
 class TestLevels(unittest.TestCase):
     def test_names_prefixes_numbers_and_full(self):
@@ -616,6 +620,7 @@ class TestWizard(unittest.TestCase):
         os.environ["TVFLOYD_RELAY"] = "none"
         os.environ["TVFLOYD_SYSTEM_CONF"] = "none"       # no /etc file unless a test makes one
         os.environ["TVFLOYD_USER"] = "chris"             # the reference user of the manifests below
+        os.environ["TVFLOYD_AUTH"] = "none"              # no real vault: a test that wants one makes a fake `auth`
         for k in ("TVFLOYD_NICK", "TVFLOYD_AUTOSETUP"):
             os.environ.pop(k, None)
         tvf._DOWN.clear()
@@ -1035,6 +1040,59 @@ class TestWizard(unittest.TestCase):
         self.assertTrue([n for n in os.listdir(os.path.join(tvf.spool_root(), "tvmail")) if n.endswith(".note")])
         self.assertNotIn(self.TOKEN, open(os.path.join(tvf._state_dir(), "first-setup-tvmail.txt")).read())
         self.assertIsNone(tvf.first_run_setup("tvmail"))                                            # a config exists now: no rerun
+
+    def test_a_first_run_names_tv_passwords_setup_when_no_password_is_filed(self):
+        self.fresh_user()
+        self.system_conf()
+        lines = tvf.first_run_setup("tvmail")
+        still = [l for l in lines if l.startswith("Still yours:")]
+        self.assertTrue(any("no password for michelle on cpbee" in l and "tv-passwords-setup" in l for l in still), still)
+        self.assertEqual(tvf.conf_get(self.path("tvmail"), "imap", "host"), "cpbee")       # the IMAP host came with it
+        self.assertEqual(tvf.conf_get(self.path("tvmail"), "imap", "port"), "993")
+        notes = os.listdir(os.path.join(tvf.spool_root(), "tvmail"))
+        text = open(os.path.join(tvf.spool_root(), "tvmail", [n for n in notes if n.endswith(".note")][0])).read()
+        self.assertIn("tv-passwords-setup", text)                                           # the toast says what to run
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "home", ".mu-tickets")))     # Floyd filed no password
+
+    def fake_vault(self, has=True):
+        """An `auth` that holds the login (its `get` prints a secret, which must never be read) and renders ~/.mu-tickets."""
+        p = os.path.join(self.tmp, "auth")
+        with open(p, "w") as fh:
+            fh.write('#!/bin/sh\ncase "$1" in\n get) %s; echo vaultsecret99; exit 0 ;;\n'
+                     ' render) printf "%%s\\n%%s\\n" "imaps://michelle:vaultsecret99@cpbee" '  # allowlist secret: test value
+                     '"irc://michelle-houle:vaultsecret99@cpbee" > "$HOME/.mu-tickets"; echo run >> "$HOME/.auth-runs"; exit 0 ;;\n'  # allowlist secret: test value
+                     'esac\nexit 2\n' % ("true" if has else "exit 1"))
+        os.chmod(p, 0o755)
+        os.environ["TVFLOYD_AUTH"] = p
+        return p
+
+    def test_when_the_vault_holds_the_login_floyd_has_the_vault_write_the_tickets(self):
+        self.personal_manifest()
+        os.environ["TVFLOYD_USER"] = "michelle"
+        os.environ["TVFLOYD_NICK"] = "michelle-houle"
+        self.fake_vault()
+        out, m = self.join()
+        rep = self.say("!setup", master=m)
+        self.assertEqual(rep.count("the auth vault has it"), 1, rep)                        # one step, however many logins
+        self.assertNotIn("tv-passwords-setup", rep)
+        self.assertNotIn("vaultsecret99", rep)
+        done = self.say("!setup all", master=m)
+        self.assertIn("Done: the auth vault wrote ~/.mu-tickets", done)
+        self.assertNotIn("vaultsecret99", done)                                              # Floyd never saw it
+        self.assertEqual(open(os.path.join(self.tmp, "home", ".auth-runs")).read().count("run"), 1)
+        again = self.say("!setup", master=m)
+        self.assertNotIn("no password for michelle on cpbee", again)                         # the ticket is there now
+        self.assertNotIn("the auth vault has it", again)
+
+    def test_a_locked_or_missing_vault_leaves_it_to_the_person(self):
+        self.personal_manifest()
+        os.environ["TVFLOYD_USER"] = "michelle"
+        self.fake_vault(has=False)                                                           # `auth get` fails: not in the vault
+        out, m = self.join()
+        rep = self.say("!setup", master=m)
+        self.assertNotIn("the auth vault has it", rep)
+        self.assertIn("you  no password for michelle on cpbee", rep)
+        self.assertIn("tv-passwords-setup", rep)
 
     def test_a_first_run_does_nothing_when_it_should_not(self):
         self.fresh_user()

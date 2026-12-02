@@ -23,6 +23,10 @@ import types
 import unittest
 
 os.environ.setdefault("TVCHAT_NO_CONTACTS", "1")     # tests never reach for the address book on a server
+# tests must not pick up this machine's own Floyd settings (/etc/tvchat/floyd-client.conf) or its auth vault
+os.environ["TVFLOYD_SYSTEM_CONF"] = "none"
+os.environ["TVFLOYD_AUTH"] = "none"
+os.environ["TVFLOYD_AUTOSETUP"] = "off"
 import unittest.mock
 import base64
 import io

@@ -103,6 +103,9 @@ install(PROGRAMS backend/tvmail-backend DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES ${TVCOMMON_DIR}/py/tvfloyd.py ${TVCOMMON_DIR}/py/tvcontacts.py ${TVCOMMON_DIR}/py/tvnntp.py
         DESTINATION ${CMAKE_INSTALL_DATADIR}/tvmail)
 install(PROGRAMS ${TVCOMMON_DIR}/py/tvcontacts.py DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME tvcontacts)
+# the one place a person types their cpbee password (hidden): files it in ~/.mu-tickets for tvmail, tvcal and tvchat; Floyd's  # allowlist secret: prose
+# !setup names it when a login has no password, and never handles one himself
+install(PROGRAMS ${TVCOMMON_DIR}/tv-passwords-setup.sh DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME tv-passwords-setup)
 install(FILES man/tvmail.1 man/tvmail-backend.1
         DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
 install(FILES README.md INSTALL.md HISTORY.md WHY.md LICENSE AUTHORS WARRANTY
