@@ -2237,25 +2237,39 @@ def _vault_has(scheme, host, user):
 _VAULT_OFFERED = [False]
 
 
+VAULT_PASSWORD_CMD = "auth get {scheme} {host} {user}"
+
+
+def _vault_password_cmd():
+    """The password_cmd line that asks the vault: `auth` by name when it is on PATH, else the path $TVFLOYD_AUTH names."""
+    exe = "auth" if shutil.which("auth") else _vault_cmd()
+    return VAULT_PASSWORD_CMD.replace("auth", exe, 1) if exe else ""
+
+
+def _apps_without_password_cmd():
+    return [(a, p) for a, p in _setup_for_apps(None) if not conf_get(p, "auth", "password_cmd").strip()]
+
+
 def _password_step(steps, host, user, what, scheme="imaps"):
-    """A missing password.  Floyd never sees one: when the vault holds this login he has the vault write ~/.mu-tickets
-    (`auth render tickets`, one step however many logins are missing); otherwise the person runs tv-passwords-setup,
-    which asks once (hidden), tries the servers, and files the tickets."""
+    """A missing password.  Floyd never sees one.  When the vault holds this login he points each app at it: `[auth]
+    password_cmd = auth get {scheme} {host} {user}` in the app's own config (one step however many logins are missing),
+    so no password is written to this machine at all.  Otherwise the person runs tv-passwords-setup, which asks once
+    (hidden), tries the servers, and files the tickets."""
     if _vault_has(scheme, host, user):
-        if not _VAULT_OFFERED[0]:
+        todo = _apps_without_password_cmd()
+        if todo and not _VAULT_OFFERED[0]:
             _VAULT_OFFERED[0] = True
 
-            def fix():
-                try:
-                    rc = subprocess.run([_vault_cmd(), "render", "tickets"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                        stderr=subprocess.DEVNULL, timeout=60).returncode
-                except (OSError, subprocess.SubprocessError):
-                    rc = 1
-                return ("the auth vault wrote ~/.mu-tickets (I never saw a password)" if rc == 0 else
-                        "the auth vault would not write ~/.mu-tickets (locked? ssh -t cpbee auth unlock); then try again, "
-                        "or run tv-passwords-setup")
+            def fix(todo=todo):
+                cmd = _vault_password_cmd()
+                for _a, path in todo:
+                    conf_set(path, "auth", "password_cmd", cmd)
+                return ("%s now ask the auth vault for passwords (%s in [auth]); nothing is stored here, and I never saw "
+                        "a password.  If the vault is locked: ssh -t cpbee auth unlock" % (
+                            ", ".join(a for a, _p in todo), cmd))
             steps.append(WizStep("todo", "no password for %s on %s in ~/.netrc or ~/.mu-tickets (%s): the auth vault has it, so "
-                                         "the vault can write ~/.mu-tickets for you (I never see a password)" % (user, host, what), fix))
+                                         "%s can ask the vault for it (password_cmd; I never see a password)" % (
+                                             user, host, what, ", ".join(a for a, _p in todo)), fix))
         return
     steps.append(WizStep("you", "no password for %s on %s in ~/.netrc or ~/.mu-tickets (%s): in a terminal run  "
                                 "tv-passwords-setup  (it asks once, hidden, tries the servers, and files it; I never handle "

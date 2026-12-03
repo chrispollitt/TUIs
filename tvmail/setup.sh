@@ -73,6 +73,17 @@ readsecret() {
   printf '%s\n' "$ans"
 }
 
+# The LAN vault (POSIX net-utils `auth`) holds the login: point tvmail at it ([auth] password_cmd) and store nothing here.
+# Only the exit status of `auth get` is looked at; the secret it prints is thrown away.
+vault_password_cmd() {   # vault_password_cmd HOST USER - 0 when the vault holds it and tvmail.conf now asks the vault
+  command -v auth >/dev/null 2>&1 || return 1
+  auth get imaps "$1" "$2" </dev/null >/dev/null 2>&1 || return 1
+  if ! grep -q '^[[:space:]]*password_cmd[[:space:]]*=' "$conf" 2>/dev/null; then
+    printf '\n[auth]\npassword_cmd = auth get {scheme} {host} {user}\n' >> "$conf"
+  fi
+  log "password: the auth vault holds $2@$1 - tvmail asks it ([auth] password_cmd); nothing stored on this machine"
+}
+
 write_netrc() {   # write_netrc HOST USER - ask for the password, (re)place its line
   pw=$(readsecret "password for $2@$1")
   netrc="$HOME/.netrc"
@@ -192,6 +203,8 @@ EOF
       log "wrote $conf (master: Dovecot on ${imap_host}:993, Postfix on localhost:25)"
       if [ -e "$HOME/.mu-tickets" ] && grep -q "@${imap_host}\$" "$HOME/.mu-tickets"; then
         log "password: ~/.mu-tickets already has ${imap_host}"
+      elif vault_password_cmd "$imap_host" "$user"; then
+        :
       elif ask "Add your login password for ${user}@${imap_host} to ~/.netrc (mode 600)?"; then
         write_netrc "$imap_host" "$user"
       else
@@ -251,7 +264,9 @@ starttls = ${smtp_starttls}
 user     = ${user}
 EOF
         log "wrote $conf"
-        if ask "Add the password to ~/.netrc now (mode 600)?"; then
+        if vault_password_cmd "$master" "$user"; then
+          :
+        elif ask "Add the password to ~/.netrc now (mode 600)?"; then
           write_netrc "$master" "$user"
         else
           log "no password stored - set \$TVMAIL_IMAP_PASS / \$TVMAIL_SMTP_PASS, add one to"
