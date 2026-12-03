@@ -249,7 +249,9 @@ Found on Michelle's first real first run: tvmail started in remote mode with "no
   `floyd-wizard-on-cpbee.sh` after updating.
 - **Passwords: still never Floyd's.**  A missing password is one of two steps, never a typed secret:
   - the LAN vault (`auth`) holds the login (`auth get SCHEME HOST USER` succeeds; only its exit status is read, its output is thrown
-    away): a `todo` that has the vault write `~/.mu-tickets` (`auth render tickets`; one step however many logins are missing);
+    away): a `todo` that points each installed app at the vault: `[auth] password_cmd = auth get {scheme} {host} {user}` in the app's
+    own config (TUIs PR #80; one step however many logins are missing, not offered again once set).  Nothing is written to
+    `~/.mu-tickets` or `~/.netrc`, and a locked vault or a missing record falls back to those files as before;
   - otherwise a `you` step: run `tv-passwords-setup` in a terminal (hidden prompt, tries IMAPS and Radicale, files the tickets that
     were accepted).  It now ships with tvmail's `make install` (`bin/tv-passwords-setup`, from `tvcommon/tv-passwords-setup.sh`).
   `$TVFLOYD_AUTH` names another `auth` or `none`.  `!setup all` now ends with "Still yours: ..." for what Floyd cannot do, and the
