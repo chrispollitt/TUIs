@@ -760,6 +760,17 @@ class TestIrcSession(IrcBase):
         os.environ["TVCHAT_PASS_LIBERA"] = "typed"               # the password in the environment still wins
         self.assertEqual(cb.find_password("libera", "h", "u", "irc"), "typed")
 
+    def test_imap_lookup_finds_an_imaps_ticket(self):
+        # tv-passwords-setup files imaps://; the Delta Chat lookup asks for imap (Michelle's first run: "no password for ...")
+        t = self.tmp / "tickets"
+        t.write_text("imaps://michelle:ticketpw@cpbee\nsmtp://michelle:smtppw@cpbee\n")  # allowlist secret
+        t.chmod(0o600)
+        os.environ["TVMAIL_MU_TICKETS"] = str(t)
+        self.assertEqual(cb.find_password_where("delta", "cpbee", "michelle", "imap"), ("ticketpw", "~/.mu-tickets"))
+        self.assertEqual(cb.find_password_where("delta", "cpbee", "michelle", "imaps"), ("ticketpw", "~/.mu-tickets"))
+        self.assertEqual(cb.find_password_where("delta", "cpbee", "michelle", "irc"), (None, None))   # only the pair
+        self.assertEqual(cb.find_password_where("delta", "cpbee", "someone", "imap"), (None, None))   # same login only
+
     def test_password_cmd_that_finds_nothing_falls_back_to_the_files(self):
         n = self.home / ".netrc"
         n.write_text("machine h login u password fromnetrc\n")  # allowlist secret

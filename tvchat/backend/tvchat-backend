@@ -711,6 +711,9 @@ def _mu_url(u):
             "host": d["host"]}
 
 
+_TICKET_SCHEME_PAIR = {"imap": "imaps", "imaps": "imap"}
+
+
 def _mu_ticket_for(scheme, host, login):
     """The ~/.mu-tickets password for exactly this login on host, or None.
     No fallback to another user on the host: tvmail's mail lookup does
@@ -726,7 +729,8 @@ def _mu_ticket_for(scheme, host, login):
         if not ln or ln.startswith("#"):
             continue
         t = _mu_url(ln)
-        if (t and t["pass"] and t["user"] == login and t["scheme"] in ("*", scheme)
+        # imap and imaps are one scheme here (tv-passwords-setup files imaps://, the Delta Chat lookup asks for imap)
+        if (t and t["pass"] and t["user"] == login and t["scheme"] in ("*", scheme, _TICKET_SCHEME_PAIR.get(scheme))
                 and (t["host"] or "").lower() == host.lower()):
             return t["pass"]
     return None
