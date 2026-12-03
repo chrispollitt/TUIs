@@ -55,6 +55,9 @@ if(TVMAIL_PYTHON)
     # the Usenet service: tvcommon's NNTP client, then the backend's use of it, both against a fake NNTP server
     add_test(NAME nntp_unit
              COMMAND ${TVMAIL_PYTHON} "${TVCOMMON_DIR}/tests/test_tvnntp.py")
+    # tv-passwords-setup.sh's chat step, against a fake TLS IRC server (skipped without openssl)
+    add_test(NAME passwords_setup_unit
+             COMMAND ${TVMAIL_PYTHON} "${TVCOMMON_DIR}/tests/test_passwords_setup.py")
     add_test(NAME backend_news
              COMMAND ${TVMAIL_PYTHON} -m unittest discover
                      -s "${CMAKE_CURRENT_SOURCE_DIR}/tests" -p "test_news.py")
