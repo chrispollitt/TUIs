@@ -11,8 +11,8 @@ Configuration: ~/.config/tvchat/tvchat.conf ($TVCHAT_CONF overrides it for one
 run; see the shipped tvchat.conf.example; the ~/.config/tvmail/tvchat.conf of
 when chat was part of tvmail is read if the new one is missing).  One
 [account:NAME] section per account; NO PASSWORDS in that file - they come
-from the environment, a password_cmd (e.g. `auth get {scheme} {host} {user}`), ~/.mu-tickets or
-~/.netrc, for the SASL login only.
+from the environment, a password_cmd (e.g. `auth get {scheme} {host} {user}`), ~/.mu-tickets (~/.netrc only as a
+last fallback), for the SASL login only.
 
 Sub-commands (all reply bodies are TAB-separated lines; a TAB, newline,
 carriage return or backslash inside a field is escaped as \\t \\n \\r \\\\):
@@ -656,8 +656,8 @@ def load_people(accounts, path=None):
 # --------------------------------------------------------------------------
 # Passwords: the environment ($TVCHAT_PASS_<ACCOUNT>, e.g. $TVCHAT_PASS_LIBERA),
 # then ~/.mu-tickets ($TVMAIL_MU_TICKETS names another - the file tvmail and
-# mu share), then ~/.netrc (machine <host> login <user> password <p>, chmod
-# 600).  In each, only an entry for the SASL login counts (bug #46).
+# mu share), then, as a last fallback, ~/.netrc (machine <host> login <user>
+# password <p>, chmod 600).  In each, only an entry for the SASL login counts (bug #46).
 # --------------------------------------------------------------------------
 def _floyd_section_master():
     """The master Floyd's settings from tvchat.conf's [floyd] section (server =, token =, machine =), or None."""
@@ -1351,10 +1351,10 @@ class IrcAdapter(CommandMixin):
                 self.account.id, self.host, self.sasl_user, "irc")
             if not self.password:
                 raise UserError(
-                    "no SASL password for %s on %s - add it to ~/.netrc "
-                    "(machine %s login %s password ...), ~/.mu-tickets, or "
-                    "set $%s; or drop sasl= from [account:%s]"
-                    % (self.sasl_user, self.host, self.host, self.sasl_user,
+                    "no SASL password for %s on %s - add it to ~/.mu-tickets "
+                    "(irc://%s:PASSWORD@%s, percent-encoded; configure-tvchat.sh files it), "  # allowlist secret: the format
+                    "or set $%s; or drop sasl= from [account:%s]"
+                    % (self.sasl_user, self.host, self.sasl_user, self.host,
                        _env_name(self.account.id), self.account.id))
         self.server_conv()
         self.phase = "resolving"
@@ -3876,9 +3876,9 @@ class DeltaChatAdapter(CommandMixin):
         host, login = self._login()
         pw = find_delta_password(self.account.id, self.addr, host, login)[0]
         if not pw:
-            raise UserError("no password for %s: put it in $%s or ~/.netrc (machine %s login %s "
-                            "password ..., or login %s)" % (self.addr, _env_name(self.account.id),
-                                                           host, login, self.addr))
+            raise UserError("no password for %s: put it in $%s or ~/.mu-tickets (an imaps:// line for login %s "
+                            "on %s, or for login %s)" % (self.addr, _env_name(self.account.id),
+                                                         login, host, self.addr))
         o = self.account.opts
         p = {"addr": self.addr, "password": pw}
         for key, name in (("imap_server", "imapServer"), ("smtp_server", "smtpServer"),
@@ -6268,7 +6268,7 @@ class MailAdapter(CommandMixin):
     imap_user=, smtp_server= / smtp_port= / smtp_security= / smtp_user=, default
     the address's domain, IMAPS 993 and submission 587), verify=, name= (the
     name he writes under), poll= (seconds, default 30).  The password is found
-    as for any account ($TVCHAT_PASS_NAME, ~/.netrc).  Answers at most
+    as for any account ($TVCHAT_PASS_NAME, ~/.mu-tickets).  Answers at most
     MAX_PER_SENDER mails an hour to one address and MAX_TOTAL in all."""
 
     POLL = 30
@@ -6350,7 +6350,7 @@ class MailAdapter(CommandMixin):
         login = (o.get("imap_user") or "").strip() or self.addr
         pw = find_delta_password(self.account.id, self.addr, host, login)[0]
         if not pw:
-            raise UserError("no password for %s (set $TVCHAT_PASS_%s or ~/.netrc)" % (
+            raise UserError("no password for %s (set $TVCHAT_PASS_%s or add it to ~/.mu-tickets)" % (
                 self.addr, re.sub(r"[^A-Za-z0-9]", "_", self.account.id).upper()))
         imap_port = num("imap_port", 993)
         smtp_port = num("smtp_port", 587)
@@ -6689,7 +6689,7 @@ class LhcAdapter(CommandMixin):
     a restart), name= (what visitors
     see him called), poll= (seconds between looks, default 2; poll_fast= while a chat is going, default 1), typing= (show
     "is typing" to the visitor while he answers, default yes), verify= (check the site's certificate, default
-    yes).  The operator's API key is found as for any account ($TVCHAT_PASS_NAME, ~/.netrc).
+    yes).  The operator's API key is found as for any account ($TVCHAT_PASS_NAME, ~/.mu-tickets).
     A visitor is never an admin.  Answers at most MAX_PER_CHAT lines an hour to one chat and
     MAX_TOTAL in all."""
 
@@ -6831,7 +6831,7 @@ class LhcAdapter(CommandMixin):
         host = re.sub(r"^https?://", "", self.url).split("/")[0]
         pw = find_password_where(self.account.id, host, self.user, "lhc")[0]
         if not pw:
-            raise UserError("no API key for %s on %s (set $%s or ~/.netrc)" % (
+            raise UserError("no API key for %s on %s (set $%s or add it to ~/.mu-tickets)" % (
                 self.user, host, _env_name(self.account.id)))
         return {"url": self.url, "user": self.user, "password": pw, "departments": self.departments,
                 "operator_id": self.operator_id, "verify": _bool(self.account.opts.get("verify"), True)}
@@ -7031,8 +7031,8 @@ def check_config(path):
                 warnings.append("[account:%s] cafile %s is not a file on this machine" % (i, ca))
             sasl = (o.get("sasl") or "").strip()
             if sasl and host and not (find_password_where(i, host, sasl, "irc", False)[0] or _password_cmd_text(i)):   # a password_cmd is not run by Verify
-                warnings.append("[account:%s] no password found for %s on %s: $%s, ~/.mu-tickets or "
-                                "~/.netrc (machine %s login %s)" % (i, sasl, host, _env_name(i), host, sasl))
+                warnings.append("[account:%s] no password found for %s on %s: $%s or ~/.mu-tickets "
+                                "(configure-tvchat.sh files it; login %s)" % (i, sasl, host, _env_name(i), sasl))
         elif a.protocol == "floyd":
             try:
                 FloydAdapter.idle_seconds(o.get("idle"))
@@ -7097,8 +7097,8 @@ def check_config(path):
                                 "tvchat", "deltachat", i)
             if not os.path.exists(os.path.join(data, "accounts.toml")) and \
                     not (find_delta_password(i, addr, host, login, False)[0] or _password_cmd_text(i)):
-                warnings.append("[account:%s] the first connect needs a password for %s: $%s or ~/.netrc "
-                                "(machine %s login %s)" % (i, login, _env_name(i), host, login))
+                warnings.append("[account:%s] the first connect needs a password for %s: $%s or ~/.mu-tickets "
+                                "(configure-tvchat-delta.sh files it; host %s)" % (i, login, _env_name(i), host))
     ids = ", ".join("%s (%s)" % (a.id, a.protocol) for a in accounts) or "none"
     return errors, warnings, "%d account%s: %s" % (len(accounts), "" if len(accounts) == 1 else "s", ids)
 

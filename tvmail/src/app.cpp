@@ -311,7 +311,7 @@ void TVMailApp::editConfig()
             break;
     }
     if (spec.sample.empty())
-        spec.sample = "# tvmail configuration. NO PASSWORDS HERE: ~/.mu-tickets, ~/.netrc or\n"
+        spec.sample = "# tvmail configuration. NO PASSWORDS HERE: ~/.mu-tickets or\n"
                       "# $TVMAIL_IMAP_PASS.  See man tvmail-backend.\n\n[service]\nmode = local\n";
     spec.verify = [](const std::string &file, std::string &report)
     {

@@ -55,8 +55,8 @@ The SASL password, looked up in this order; in each place only an entry for
 the SASL login counts:
 
 1. `$TVCHAT_PASS_<ACCOUNT>`, e.g. `$TVCHAT_PASS_LIBERA`;
-2. `~/.mu-tickets`: `irc://yournick:PASSWORD@irc.libera.chat`;
-3. `~/.netrc` (mode 600): `machine irc.libera.chat login yournick password PASSWORD`.
+2. `~/.mu-tickets` (mode 600): an `irc://` line for your nick on irc.libera.chat, login and secret percent-encoded
+   (a `~/.netrc` is still read as a last fallback, but nothing writes one).
 
 ## Delta Chat
 
@@ -83,16 +83,16 @@ installed, `chrispollitt/POSIX`'s `chat-setup/scripts/configure-tvchat-delta.sh
 --addr delta@your.domain --autoconnect` installs
 the core, works out the mail server (the address's domain, or its first label
 if that is not a host name) and whether its certificate is self-signed, writes
-the account into `tvchat.conf`, finds the password in `~/.netrc` (or asks for it)
+the account into `tvchat.conf`, finds the password in `~/.mu-tickets` (or asks for it)
 and connects once to prove it. `--host` and `--self-signed` override its guesses. What follows is what those do.
 
 Use a **dedicated** mailbox: the core moves chat mail into its own folder and
 may delete it from the server. The first connect sets the account up (the
 address and its password, from the same places as IRC's: `$TVCHAT_PASS_<ACCOUNT>`,
-`~/.mu-tickets`, or `~/.netrc` with `machine <mail host> login <address>`); after
+or `~/.mu-tickets`, as an `imaps://` line for the login on the mail host); after
 that the core remembers it in `~/.local/share/tvchat/deltachat/<ACCOUNT>/`
 (`$XDG_DATA_HOME` is respected), which belongs to the core: do not edit it.
-The ~/.netrc entry may name the mail host or the address's domain, and the bare
+The ticket may name the mail host or the address's domain, and the bare
 login or the full address.
 
 Two people (or two accounts) must exchange keys before the core will send:
@@ -126,7 +126,7 @@ chat-setup/scripts/configure-tvchat.sh --host SERVER --nick yournick
 ```
 
 The second script copies the server's CA, checks that TLS verifies, writes the
-account into `tvchat.conf`, stores the password in `~/.netrc`, and logs in once
+account into `tvchat.conf`, files the password in `~/.mu-tickets`, and logs in once
 to prove it.
 
 ## The central Floyd (on the server)

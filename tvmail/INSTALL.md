@@ -139,8 +139,9 @@ starttls = false
 auth     = false        # Postfix trusts loopback
 ```
 
-It then offers to put your login password in `~/.netrc` (unless
-`~/.mu-tickets` already has it). It also warns if nothing is pulling your
+It then offers to file your login password in `~/.mu-tickets` (unless
+it already has it): an `imaps://` and an `smtp://` line, login and password
+percent-encoded, mode 600, the old file kept in `BAK/`. It also warns if nothing is pulling your
 mail on a schedule, because in this mode F3 only files spam; the puller
 timer from step 1 does the pulling.
 
@@ -183,8 +184,8 @@ cd TUIs/tvmail
   reads host, port and user from those files, so `tvmail.conf` only needs
   `mode = remote`.
 - **Passwords never go in `tvmail.conf`.** Use `~/.mu-tickets`
-  (`configure.sh` writes it), `~/.netrc` (`setup.sh` offers to write it),
-  or `$TVMAIL_IMAP_PASS` / `$TVMAIL_SMTP_PASS`.
+  (`configure.sh` and `setup.sh` write it) or `$TVMAIL_IMAP_PASS` / `$TVMAIL_SMTP_PASS`.
+  A `~/.netrc` is still read as a last fallback, but nothing writes one.
 - **F3 on a client** files `***SPAM***`-tagged mail; pulling happens on the
   master.
 
@@ -214,7 +215,7 @@ pop-pull, getmail and the sendmail shim all deliver through Postfix, so one
 setting covers them. If Postfix already has a `mailbox_command` the script stops
 and asks for `--force`.
 
-**On each client:** nothing but the usual `~/.mu-tickets` / `~/.netrc`
+**On each client:** nothing but the usual `~/.mu-tickets`
 password. The ManageSieve login is the same account and password as IMAP; add a
 `[sieve]` section to `tvmail.conf` only to override the host, `tls`, or
 `addresses`. Check it with:

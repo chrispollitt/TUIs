@@ -56,6 +56,9 @@ if(TVMAIL_PYTHON)
     add_test(NAME nntp_unit
              COMMAND ${TVMAIL_PYTHON} "${TVCOMMON_DIR}/tests/test_tvnntp.py")
     # tv-passwords-setup.sh's chat step, against a fake TLS IRC server (skipped without openssl)
+    # tvcommon/ticket-add.sh (tvmail/setup.sh files its passwords as ~/.mu-tickets lines, no ~/.netrc) and the backends finding them
+    add_test(NAME ticket_add_unit
+             COMMAND ${TVMAIL_PYTHON} "${TVCOMMON_DIR}/tests/test_ticket_add.py")
     add_test(NAME passwords_setup_unit
              COMMAND ${TVMAIL_PYTHON} "${TVCOMMON_DIR}/tests/test_passwords_setup.py")
     add_test(NAME backend_news

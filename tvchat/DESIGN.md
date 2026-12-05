@@ -169,8 +169,8 @@ Hand-written, stdlib `socket` + `ssl`, on the shared loop (`IrcAdapter`).
   server `ERROR` that arrives with the hang-up is still read, so its reason
   reaches the `state` event.
 - **Sending:** split at 400 bytes on a UTF-8 boundary, one line per newline.
-- **Passwords:** `$TVCHAT_PASS_<ACCOUNT>`, then `~/.mu-tickets`, then
-  `~/.netrc`; in both files only an entry for the SASL login counts (tvmail
+- **Passwords:** `$TVCHAT_PASS_<ACCOUNT>`, then `~/.mu-tickets`, then (last
+  fallback) `~/.netrc`; in both files only an entry for the SASL login counts (tvmail
   #46: the mail lookup's any-user fallback once sent the mail password). A
   failed login says where its password came from (`find_password_where()`,
   which chat-setup's `configure-tvchat.sh` also calls). No password with

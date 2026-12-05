@@ -10,11 +10,10 @@
 #     mailer  { url "smtp://cpbee:25"; };
 # Anything you DO set below wins over ~/.mail.
 #
-# NO PASSWORDS HERE.  Put them in ~/.mu-tickets (chmod 600, URL-encoded):
+# NO PASSWORDS HERE.  Put them in ~/.mu-tickets (chmod 600, login and secret URL-encoded; setup.sh files the
+# imaps:// and smtp:// lines for you):
 #     *://chris:s3cr3t@cpbee.lan
-# ...or ~/.netrc (chmod 600):
-#     machine cpbee.lan  login chris  password s3cr3t
-# ...or the environment: $TVMAIL_IMAP_PASS / $TVMAIL_SMTP_PASS.
+# ...or the environment: $TVMAIL_IMAP_PASS / $TVMAIL_SMTP_PASS.  (A ~/.netrc is still read as a last fallback.)
 
 [service]
 # local : always use the on-disk mbox + local sendmail (the master).
@@ -25,7 +24,7 @@
 mode   = remote
 
 # With the LAN vault (POSIX net-utils `auth`) set up, enable the line below: tvmail then stores no password on this machine.
-# Passwords come from a vault command, if you set one, else ~/.mu-tickets, then ~/.netrc.  An option, off by default:
+# Passwords come from a vault command, if you set one, else ~/.mu-tickets.  An option, off by default:
 # {scheme} {host} {user} are filled in per service (imaps, smtp, sieve, nntp); the command prints the password and exits
 # non-zero when it has none (vault locked, no record), which falls through to the files.  A password_cmd in [imap],
 # [smtp], [sieve] or [news] overrides this one for that service; $TVMAIL_PASSWORD_CMD for one run.
@@ -58,7 +57,7 @@ from     = chris via LAN <cwp@u-l.ca>
 # If the master's Postfix trusts the LAN in mynetworks you can skip auth -
 # most LAN-facing Postfixes only offer AUTH on 587/465, not on 25, so this is
 # usually required (not just optional) when pointing at port 25:
-#   port = 25   auth = false     (no ~/.netrc / ~/.mu-tickets entry needed)
+#   port = 25   auth = false     (no ~/.mu-tickets entry needed)
 auth = true
 
 # These are the DEFAULTS - the whole [folders] section is optional.  Listed so
@@ -98,7 +97,7 @@ spam   = Junk
 #   window     how many of a group's newest articles the list shows (Message > Usenet > Load older adds more)
 #   subscribed the groups to start with, before you subscribe from the menu
 #   sort       alpha (default): the group list is alphabetical;  newsrc: the order you subscribed in
-#   user      AUTHINFO login, if the server wants one (password from ~/.mu-tickets / ~/.netrc as for IMAP)
+#   user      AUTHINFO login, if the server wants one (password from ~/.mu-tickets as for IMAP)
 #[news]
 #host = cpbee
 #port = 119
@@ -122,7 +121,7 @@ subject = ***SPAM***
 # switches it over ManageSieve (port 4190).  The master needs managesieve
 # enabled: run mail-setup's configure-sieve.sh there as root (INSTALL.md,
 # "Out of office").  Every key is optional; host and user follow [imap].
-# The password is looked up like the IMAP one (~/.mu-tickets, ~/.netrc).
+# The password is looked up like the IMAP one (~/.mu-tickets).
 #[sieve]
 #host = cpbee
 #port = 4190
@@ -205,7 +204,7 @@ even when /etc names a master.
 # The address book on the server (Radicale, CardDAV): File > Contacts... adds, edits and deletes entries in tvmail, tvchat
 # and tvcal alike, and tvmail's Address book and To: field use it.  Nothing here is needed if tvcal's [server] is set: the
 # book is then the one beside its calendar (calendar/ replaced by contacts/).  The password is found like tvcal's
-# ($TVCONTACTS_PASS, ~/.mu-tickets, ~/.netrc).  The first of tvmail.conf, tvchat.conf, tvcal.conf with a url wins.
+# ($TVCONTACTS_PASS, ~/.mu-tickets).  The first of tvmail.conf, tvchat.conf, tvcal.conf with a url wins.
 #url = https://cpbee.cmnet/radicale/chris/contacts/
 #user = chris
 #ca = ~/.config/tvmail/cpbee-ca.pem
