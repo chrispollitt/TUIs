@@ -1,5 +1,5 @@
 # tvcal configuration (read by tvcal-backend).  NO PASSWORDS HERE: $TVCAL_PASS or ~/.mu-tickets
-# (https://USER:PASS@HOST:PORT, percent-encoded, mode 0600; ~/.netrc works too).  Nothing in this file is needed for a  # allowlist secret
+# (https://USER:PASS@HOST:PORT, percent-encoded, mode 0600).  Nothing in this file is needed for a  # allowlist secret
 # local calendar (~/.local/share/tvcal/calendar.ics).
 
 [server]
@@ -13,7 +13,7 @@
 # mode = local ignores the url for one machine
 #mode = remote
 # With the LAN vault (`auth`) set up, uncomment the line below: no password is then stored on this machine.
-# The password: $TVCAL_PASS, then this command if you set one (an option, off by default), then ~/.mu-tickets, ~/.netrc.
+# The password: $TVCAL_PASS, then this command if you set one (an option, off by default), then ~/.mu-tickets.
 # It prints the password and exits non-zero when it has none (vault locked): the files are then used.
 #password_cmd = auth get {scheme} {host} {user}
 
@@ -59,7 +59,7 @@ even when /etc names a master.
 # The address book on the server (Radicale, CardDAV): File > Contacts... adds, edits and deletes entries in tvmail, tvchat
 # and tvcal alike, and tvmail's Address book and To: field use it.  Nothing here is needed if tvcal's [server] is set: the
 # book is then the one beside its calendar (calendar/ replaced by contacts/).  The password is found like tvcal's
-# ($TVCONTACTS_PASS, ~/.mu-tickets, ~/.netrc).  The first of tvmail.conf, tvchat.conf, tvcal.conf with a url wins.
+# ($TVCONTACTS_PASS, ~/.mu-tickets).  The first of tvmail.conf, tvchat.conf, tvcal.conf with a url wins.
 #url = https://cpbee.cmnet/radicale/chris/contacts/
 #user = chris
 #ca = ~/.config/tvmail/cpbee-ca.pem

@@ -84,15 +84,15 @@ vault_password_cmd() {   # vault_password_cmd HOST USER - 0 when the vault holds
   log "password: the auth vault holds $2@$1 - tvmail asks it ([auth] password_cmd); nothing stored on this machine"
 }
 
-write_netrc() {   # write_netrc HOST USER - ask for the password, (re)place its line
+# add_ticket (tvcommon/ticket-add.sh): one imaps:// and smtp:// line in ~/.mu-tickets (percent-encoded, mode 600, old file in BAK/)
+. "$here/../tvcommon/ticket-add.sh"
+
+file_ticket() {   # file_ticket HOST USER - ask for the password, file it in ~/.mu-tickets: imaps:// (IMAP) and smtp:// (submission)
   pw=$(readsecret "password for $2@$1")
-  netrc="$HOME/.netrc"
-  tmp=$(mktemp)
-  [ -e "$netrc" ] && grep -v "^machine $1 login $2 " "$netrc" > "$tmp" || : > "$tmp"
-  printf 'machine %s login %s password %s\n' "$1" "$2" "$pw" >> "$tmp"
-  mv "$tmp" "$netrc"
-  chmod 600 "$netrc"
-  log "wrote $netrc (mode 600)"
+  [ -n "$pw" ] || { warn "an empty password - nothing filed"; return 1; }
+  printf '%s' "$pw" | add_ticket "${TVMAIL_MU_TICKETS:-$HOME/.mu-tickets}" "$2" "$1" imaps smtp || return 1
+  unset pw
+  log "filed imaps:// and smtp:// for $2@$1 in ~/.mu-tickets (mode 600; the old file is kept in BAK/)"
 }
 
 [ -e "$BUILD/CMakeCache.txt" ] || die "no build/ found - run ./build.sh first"
@@ -205,10 +205,10 @@ EOF
         log "password: ~/.mu-tickets already has ${imap_host}"
       elif vault_password_cmd "$imap_host" "$user"; then
         :
-      elif ask "Add your login password for ${user}@${imap_host} to ~/.netrc (mode 600)?"; then
-        write_netrc "$imap_host" "$user"
+      elif ask "Add your login password for ${user}@${imap_host} to ~/.mu-tickets (mode 600)?"; then
+        file_ticket "$imap_host" "$user" || warn "nothing was stored"
       else
-        log "no password stored - add one to ~/.mu-tickets or ~/.netrc, or set \$TVMAIL_IMAP_PASS"
+        log "nothing stored - add a line to ~/.mu-tickets, or set \$TVMAIL_IMAP_PASS"
       fi
       # remote mode's F3 doesn't pull - make sure something does
       if ! { crontab -l 2>/dev/null | grep -q mail-pull; } \
@@ -266,11 +266,11 @@ EOF
         log "wrote $conf"
         if vault_password_cmd "$master" "$user"; then
           :
-        elif ask "Add the password to ~/.netrc now (mode 600)?"; then
-          write_netrc "$master" "$user"
+        elif ask "Add the password to ~/.mu-tickets now (mode 600)?"; then
+          file_ticket "$master" "$user" || warn "nothing was stored"
         else
-          log "no password stored - set \$TVMAIL_IMAP_PASS / \$TVMAIL_SMTP_PASS, add one to"
-          log "$HOME/.netrc yourself, or run ./configure.sh to set up ~/.mu-tickets on this box."
+          log "nothing stored - set \$TVMAIL_IMAP_PASS / \$TVMAIL_SMTP_PASS, add one to"
+          log "~/.mu-tickets yourself, or run ./configure.sh to set it up on this box."
         fi
       fi
       ;;
@@ -295,7 +295,7 @@ if ask "Attempt a live connection (list your inbox) now?" N; then
     log "looks alive:"
     printf '%s\n' "$out" | sed 's/^/    /'
   else
-    warn "could not list the inbox - check tvmail.conf / ~/.mail / ~/.netrc"
+    warn "could not list the inbox - check tvmail.conf / ~/.mail / ~/.mu-tickets"
     printf '%s\n' "$out" | sed 's/^/    /'
     case "$out" in
       *CERTIFICATE_VERIFY_FAILED*)   # self-signed, or "Hostname mismatch" (cert CN is host.domain)

@@ -11,7 +11,7 @@ thin client that reads over IMAP and submits over SMTP to that master.  Same UI,
 same sub-commands; this program swaps its mbox layer for imaplib/smtplib when it
 is not the master.  Configure with ~/.config/tvmail/tvmail.conf (see the shipped
 tvmail.conf.example), or let it inherit GNU Mailutils' own ~/.mail (host/port)
-and ~/.mu-tickets (credentials) - passwords otherwise live only in ~/.netrc.
+and ~/.mu-tickets (credentials), where the passwords live (~/.netrc is only a last fallback).
 
 Sub-commands (mailbox defaults to $MAIL or /var/mail/$USER; over IMAP the
 shorthands spool/mbox/trash/drafts/sent/spam map to
@@ -458,7 +458,7 @@ def _list_who(msg, mbox):
 #   scheme://user:pass@host[:port][/path]      # scheme "*" matches any
 # with user/pass percent (URL) encoded.  These are read as a fallback
 # behind explicit tvmail.conf [imap]/[smtp] settings and $TVMAIL_IMAP_PASS /
-# $TVMAIL_SMTP_PASS / ~/.netrc, so the two mail clients can share one setup.
+# $TVMAIL_SMTP_PASS (and, as a last fallback, ~/.netrc), so the two mail clients can share one setup.
 # --------------------------------------------------------------------------
 def _mu_url(u):
     """Parse scheme://[user[:pass]@]host[:port][/path], percent-decoding
@@ -576,8 +576,8 @@ def _mu_ticket_pass(scheme, host, user):
 #   [smtp]    host=  port=587  starttls=true  user=
 #   [folders] saved=Archive  trash=Trash  drafts=Drafts
 # Host/port/user fall back to ~/.mail (see above) when unset here.  Passwords
-# are NEVER in that file - ~/.mu-tickets, ~/.netrc (machine <host> login <u>
-# password <p>, chmod 600), or $TVMAIL_IMAP_PASS / $TVMAIL_SMTP_PASS.
+# are NEVER in that file - ~/.mu-tickets (chmod 600; setup.sh files its lines), or
+# $TVMAIL_IMAP_PASS / $TVMAIL_SMTP_PASS; ~/.netrc is read only as a last fallback.
 # ==========================================================================
 def _conf_path():
     return os.environ.get("TVMAIL_CONF") or os.path.expanduser(
@@ -671,10 +671,10 @@ def _cred(host, user, envvar, scheme=None, section="imap"):
         pass
     except netrc.NetrcParseError as e:
         sys.exit("tvmail-backend: ~/.netrc: %s (is it mode 600?)" % e)
-    sys.exit("tvmail-backend: no password for %s - add it to ~/.mu-tickets "
-             "(%s://%s:PASS@%s), ~/.netrc (machine %s login %s password "
-             "...), or set $%s"
-             % (host, scheme or "*", user, host, host, user, envvar))
+    sys.exit("tvmail-backend: no password for %s - add a line to ~/.mu-tickets "
+             "(%s://%s:PASS@%s, user and password percent-encoded; tvmail's setup.sh files it), "  # allowlist secret: the format
+             "or set $%s"
+             % (host, scheme or "*", user, host, envvar))
 
 
 def check_config(path):
@@ -728,8 +728,8 @@ def check_config(path):
                 except (OSError, netrc.NetrcParseError):
                     pass
             if not have:
-                warnings.append("no password found for %s: ~/.mu-tickets, ~/.netrc (machine %s login %s) "
-                                "or $TVMAIL_IMAP_PASS, or set [auth] password_cmd" % (host, host, user))
+                warnings.append("no password found for %s (login %s): ~/.mu-tickets (run tvmail's setup.sh, or "
+                                "tv-passwords-setup) or $TVMAIL_IMAP_PASS, or set [auth] password_cmd" % (host, user))
         if not (c.get("smtp", "host", fallback="").strip() or mu_out.get("host")):
             warnings.append("no SMTP host ([smtp] host= or ~/.mail): sending will not work")
     pull = c.get("local", "pull", fallback="").strip()
@@ -2017,7 +2017,7 @@ def cmd_pull(a):
 #   cafile    as for [imap]
 #   script    name of the managed script (default tvmail-vacation)
 #   addresses comma-separated own addresses, for :addresses (optional)
-# The password is looked up like the IMAP one (~/.mu-tickets, ~/.netrc,
+# The password is looked up like the IMAP one (~/.mu-tickets,
 # $TVMAIL_SIEVE_PASS / $TVMAIL_IMAP_PASS).
 # ==========================================================================
 def _sieve_quote(s):
@@ -2890,7 +2890,7 @@ def cmd_host(a):
 # read is a .newsrc-style file, ~/.local/share/tvmail/newsrc-HOST, kept by this program (NNTP has no
 # server-side read state).  [news] in tvmail.conf:  host (required), port 119, tls = no, window = 500
 # (articles a list shows before "load older"), subscribed = groups to start with, user (AUTHINFO; the
-# password from ~/.mu-tickets / ~/.netrc as for IMAP).
+# password from ~/.mu-tickets as for IMAP).
 # --------------------------------------------------------------------------
 _NNTP_MOD = None
 

@@ -337,7 +337,7 @@ client() {
   log "wrote [server] in $conf"
 
   # the password: ~/.mu-tickets, the file tvmail, tvchat and tvcal share (it names the protocol, which  # allowlist secret
-  # ~/.netrc cannot; the tool netrc-to-tickets in POSIX/net-utils moves old logins over)
+  # a ~/.netrc cannot; netrc-retire in POSIX/net-utils moves old logins over)
   tickets="${TVMAIL_MU_TICKETS:-$HOME/.mu-tickets}"
   if grep -qsE "^https://$USER_NAME:[^@]*@$HOST:$PORT\$" "$tickets"; then  # allowlist secret
     log "$tickets already has the calendar login for $USER_NAME at $HOST:$PORT"

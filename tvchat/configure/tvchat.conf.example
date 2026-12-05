@@ -8,8 +8,7 @@
 #   password_cmd             an option, off by default (turn it on once the LAN vault `auth` is set up): [auth] password_cmd = auth get {scheme} {host} {user}
 #                            (or the same key under an [account:NAME], or $TVCHAT_PASSWORD_CMD).  It prints the
 #                            password and exits non-zero when it has none (vault locked): then the files below.
-#   ~/.mu-tickets            irc://yournick:PASS@irc.libera.chat
-#   ~/.netrc  (chmod 600)    machine irc.libera.chat login yournick password PASS
+#   ~/.mu-tickets            irc://yournick:PASS@irc.libera.chat   (chmod 600, percent-encoded; configure-tvchat.sh files it)  # allowlist secret: format
 # The values below are placeholders - pick your own nick, channel and address.
 
 [chat]
@@ -124,9 +123,8 @@ display  = Delta Chat
 # server, which would confuse tvmail's view of an everyday inbox
 addr     = chat@example.org
 # The password comes from the same places as IRC's ($TVCHAT_PASS_DELTA, then
-# ~/.mu-tickets, then ~/.netrc) and is needed only for the first connect:
-#   machine mail.example.org  login chat@example.org  password ...
-# (the machine is the address's domain, or imap_server when you set it)
+# ~/.mu-tickets) and is needed only for the first connect: an imaps:// line for the login chat@example.org
+# (the host is the address's domain, or imap_server when you set it; configure-tvchat-delta.sh files it)
 # The official core, found on PATH by default (see INSTALL.md); a full path works
 rpc_server = deltachat-rpc-server
 # your name as the people you write to see it (set on every connect)
@@ -143,7 +141,7 @@ rpc_server = deltachat-rpc-server
 # The address book on the server (Radicale, CardDAV): File > Contacts... adds, edits and deletes entries in tvmail, tvchat
 # and tvcal alike, and tvmail's Address book and To: field use it.  Nothing here is needed if tvcal's [server] is set: the
 # book is then the one beside its calendar (calendar/ replaced by contacts/).  The password is found like tvcal's
-# ($TVCONTACTS_PASS, ~/.mu-tickets, ~/.netrc).  The first of tvmail.conf, tvchat.conf, tvcal.conf with a url wins.
+# ($TVCONTACTS_PASS, ~/.mu-tickets).  The first of tvmail.conf, tvchat.conf, tvcal.conf with a url wins.
 #url = https://cpbee.cmnet/radicale/chris/contacts/
 #user = chris
 #ca = ~/.config/tvmail/cpbee-ca.pem

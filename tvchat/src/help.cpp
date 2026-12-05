@@ -19,7 +19,7 @@ static const char *kHelpText =
     "  themselves ([chat] autoconnect) or by Chat > Connect / Disconnect (it acts on\n"
     "  the account picked in the Servers pane); the Chat menu\n"
     "  lists each one and its state - pick one to show it.  Passwords never go\n"
-    "  in tvchat.conf: $TVCHAT_PASS_<ACCOUNT>, ~/.mu-tickets or ~/.netrc, for\n"
+    "  in tvchat.conf: $TVCHAT_PASS_<ACCOUNT> or ~/.mu-tickets, for\n"
     "  the SASL login.  A channel you operate shows @ in front of its name (%\n"
     "  half-op, + voice).\n"
     "THE CHAT MENU   (the same for IRC, Delta Chat and talk; it reads what you give it)\n"

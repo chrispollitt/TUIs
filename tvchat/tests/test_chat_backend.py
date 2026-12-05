@@ -718,7 +718,7 @@ class TestIrcSession(IrcBase):
         st, body = self.verb("connect", "libera")
         self.assertEqual(st, 1)
         self.assertIn(b"TVCHAT_PASS_LIBERA", body)
-        self.assertIn(b"~/.netrc", body)
+        self.assertIn(b"~/.mu-tickets", body)
         self.assertEqual(self.events("state")[-1][2], "error")
 
     def test_sasl_password_from_netrc(self):

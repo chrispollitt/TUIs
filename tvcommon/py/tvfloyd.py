@@ -2202,7 +2202,7 @@ def conf_autoconnect_add(path, ident):
 
 
 def _has_secret(host, user):
-    """Is there a password for USER on HOST in ~/.netrc or ~/.mu-tickets?  Only the fact is looked at, never the value."""
+    """Is there a password for USER on HOST in ~/.mu-tickets (or, last, ~/.netrc)?  Only the fact is looked at, never the value."""
     for name in ("~/.netrc", "~/.mu-tickets"):
         try:
             text = open(os.path.expanduser(name), encoding="utf-8", errors="replace").read()
@@ -2267,11 +2267,11 @@ def _password_step(steps, host, user, what, scheme="imaps"):
                 return ("%s now ask the auth vault for passwords (%s in [auth]); nothing is stored here, and I never saw "
                         "a password.  If the vault is locked: ssh -t cpbee auth unlock" % (
                             ", ".join(a for a, _p in todo), cmd))
-            steps.append(WizStep("todo", "no password for %s on %s in ~/.netrc or ~/.mu-tickets (%s): the auth vault has it, so "
+            steps.append(WizStep("todo", "no password for %s on %s in ~/.mu-tickets (%s): the auth vault has it, so "
                                          "%s can ask the vault for it (password_cmd; I never see a password)" % (
                                              user, host, what, ", ".join(a for a, _p in todo)), fix))
         return
-    steps.append(WizStep("you", "no password for %s on %s in ~/.netrc or ~/.mu-tickets (%s): in a terminal run  "
+    steps.append(WizStep("you", "no password for %s on %s in ~/.mu-tickets (%s): in a terminal run  "
                                 "tv-passwords-setup  (it asks once, hidden, tries the servers, and files it; I never handle "
                                 "a password)" % (user, host, what)))
 

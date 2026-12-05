@@ -13,7 +13,7 @@ One contact is one vCard (3.0) in the collection.  A mail group is a vCard with 
 know are kept as they are when a card is written back.  Reads come from the copy when the server is unreachable;
 writes are refused then, saying so (nothing is queued).
 
-The password is not in any configuration file: $TVCONTACTS_PASS, then ~/.mu-tickets, then ~/.netrc (as tvcal does).
+The password is not in any configuration file: $TVCONTACTS_PASS, then ~/.mu-tickets, then (last) ~/.netrc, as tvcal does.
 """
 import base64
 import hashlib
@@ -371,7 +371,7 @@ class Book(_Asking):
         except urllib.error.HTTPError as e:
             if e.code in (401, 403):
                 raise ContactsError("the address book server refused the login for %s (password: $TVCONTACTS_PASS, "
-                                    "~/.mu-tickets or ~/.netrc)" % (self.user or "(no user)"))
+                                    "or ~/.mu-tickets)" % (self.user or "(no user)"))
             if e.code in (404, 412):
                 return e.code, b"", {}
             raise ContactsError("the address book server said %d %s" % (e.code, e.reason))

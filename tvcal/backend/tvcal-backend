@@ -566,7 +566,7 @@ class Remote:
     DELETE.  A copy is kept in the state directory: reads within CACHE_SECONDS use it, and
     when the server cannot be reached reads fall back on it (writes then fail, saying so).
     Settings: [server] url, user, ca (a certificate file) or insecure = yes; the password comes
-    from $TVCAL_PASS, ~/.mu-tickets or ~/.netrc, never the configuration file."""
+    from $TVCAL_PASS, ~/.mu-tickets (or, last, ~/.netrc), never the configuration file."""
 
     CACHE_SECONDS = 15
 
@@ -717,7 +717,7 @@ class Remote:
                 return r.status, r.read()
         except urllib.error.HTTPError as e:
             if e.code in (401, 403):
-                raise UserError("the calendar server refused the login for %s (password: $TVCAL_PASS, a password_cmd, ~/.mu-tickets or ~/.netrc)"
+                raise UserError("the calendar server refused the login for %s (password: $TVCAL_PASS, a password_cmd or ~/.mu-tickets)"
                                 % (self.user or "(no user)"))
             if e.code == 404 and method == "GET":
                 return 404, b""

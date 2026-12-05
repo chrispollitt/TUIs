@@ -222,7 +222,7 @@ void TVChatApp::editConfig()
     }
     if (spec.sample.empty())
         spec.sample = "# tvchat configuration (read by tvchat-backend). NO PASSWORDS HERE:\n"
-                      "# ~/.netrc or $TVCHAT_PASS_<ACCOUNT>.  See man tvchat-backend.\n\n"
+                      "# ~/.mu-tickets or $TVCHAT_PASS_<ACCOUNT>.  See man tvchat-backend.\n\n"
                       "[chat]\n#autoconnect = libera\n\n[account:libera]\nprotocol = irc\nhost = irc.libera.chat\n"
                       "nick = yournick\n";
     spec.verify = [](const std::string &file, std::string &report)

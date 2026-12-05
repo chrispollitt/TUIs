@@ -79,7 +79,7 @@ to each other need two mailboxes (`delta` and `delta2`), not one used twice.
 First build and install tvchat ([INSTALL.md](INSTALL.md): `./build.sh &&
 ./install.sh`). Each protocol is one account section in
 `~/.config/tvchat/tvchat.conf`; passwords are never in that file but in
-`$TVCHAT_PASS_<ACCOUNT>`, `~/.mu-tickets` or `~/.netrc` (mode 600). The scripts
+`$TVCHAT_PASS_<ACCOUNT>` or `~/.mu-tickets` (mode 600). The scripts
 below write the section for you and test the login.
 
 ### IRC
@@ -89,7 +89,7 @@ below write the section for you and test the login.
 ```
 
 Fetches your server's CA, writes `[account:cpbee]`, asks for the NickServ
-password once (into `~/.netrc`) and logs in to prove it. For a public network
+password once (into `~/.mu-tickets`) and logs in to prove it. For a public network
 write the section by hand: the example config has one for Libera.Chat.
 
 ### talk
@@ -113,7 +113,7 @@ Chat > Chat with... a user (or `user@host`) calls them; Enter answers a call.
 It installs the core into `/usr/local/bin` (the Windows build on Cygwin; on
 Linux and macOS from PyPI), works out the mail server (the address's domain, or
 its first label if that is not a host name) and whether its certificate is
-self-signed, writes `[account:delta]`, finds the password in `~/.netrc` (or asks
+self-signed, writes `[account:delta]`, finds the password in `~/.mu-tickets` (or asks
 for it) and connects once for real. `--host`, `--self-signed` and `--prefix`
 override its guesses.
 
